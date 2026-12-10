@@ -1,15 +1,1 @@
-*.iml
-.gradle/
-local.properties
-/.idea/
-build/
-app/build/
-captures/
-.externalNativeBuild/
-.cxx/
-.private/
-*.keystore
-*.jks
-*.p12
-keystore.properties
-signing/
+@/home/user/Doubao/chats/38457622277939458/repos/Melo/.gitignore
