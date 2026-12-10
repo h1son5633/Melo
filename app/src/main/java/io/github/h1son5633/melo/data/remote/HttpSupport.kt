@@ -1,0 +1,115 @@
+package io.github.h1son5633.melo.data.remote
+
+import io.github.h1son5633.melo.data.local.SessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+
+/** 每个音源一份的 cookie 罐：内存保存 + 加密落盘（经 SessionStore），重启后恢复登录态。 */
+class PersistentCookieJar(
+    private val store: SessionStore,
+    private val storeKey: String,
+) : CookieJar {
+    private val cookies = mutableMapOf<String, MutableMap<String, Cookie>>()
+    private val mutex = Mutex()
+    @Volatile private var loaded = false
+
+    suspend fun ensureLoaded() {
+        if (loaded) return
+        mutex.withLock {
+            if (loaded) return
+            val raw = store.getSecret(storeKey).orEmpty()
+            raw.split(";").mapNotNull { part ->
+                val kv = part.trim().split("=", limit = 2)
+                if (kv.size == 2) kv[0] to kv[1] else null
+            }.forEach { (name, value) ->
+                val cookie = Cookie.Builder().name(name).value(value).domain(HOST_HINT).path("/").build()
+                cookies.getOrPut(HOST_HINT) { mutableMapOf() }[name] = cookie
+            }
+            loaded = true
+        }
+    }
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        val host = url.host
+        val map = this.cookies.getOrPut(host) { mutableMapOf() }
+        cookies.forEach { map[it.name] = it }
+        persistAsync()
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val now = System.currentTimeMillis()
+        // 每罐只服务一个平台，恢复的 cookie 直接按未过期返回（域名在保存时已由平台下发）。
+        return cookies.values.flatMap { it.values }.filter { it.expiresAt > now }
+    }
+
+    fun headerValue(): String = cookies.values.flatMap { it.values }
+        .joinToString("; ") { "${it.name}=${it.value}" }
+
+    fun hasCookie(name: String): Boolean = cookies.values.any { it.containsKey(name) }
+
+    suspend fun clear() {
+        cookies.clear()
+        store.removeSecret(storeKey)
+    }
+
+    private fun persistAsync() {
+        val snapshot = headerValue()
+        Thread {
+            kotlinx.coroutines.runBlocking { store.putSecret(storeKey, snapshot) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private companion object { const val HOST_HINT = "music.163.com" }
+}
+
+fun httpClient(cookieJar: CookieJar): OkHttpClient = OkHttpClient.Builder()
+    .cookieJar(cookieJar)
+    .followRedirects(true)
+    .build()
+
+suspend fun OkHttpClient.getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject =
+    withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url)
+            .header("User-Agent", USER_AGENT)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        newCall(request).execute().use { response ->
+            JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+        }
+    }
+
+suspend fun OkHttpClient.postFormJson(
+    url: String,
+    form: Map<String, String>,
+    headers: Map<String, String> = emptyMap(),
+): JSONObject = withContext(Dispatchers.IO) {
+    val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
+    val request = Request.Builder().url(url).post(body)
+        .header("User-Agent", USER_AGENT)
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .build()
+    newCall(request).execute().use { response ->
+        JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+    }
+}
+
+suspend fun OkHttpClient.getText(url: String, headers: Map<String, String> = emptyMap()): String =
+    withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url)
+            .header("User-Agent", USER_AGENT)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        newCall(request).execute().use { it.body?.string().orEmpty() }
+    }
+
+const val USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
