@@ -69,7 +69,7 @@ jobs:
         run: |
           mkdir -p out
           cp app/build/outputs/apk/release/*.apk out/Melo.apk
-          cp app/build/outputs/mapping/release/mapping.txt out/mapping.txt || true
+          find app/build -name mapping.txt -exec cp {} out/mapping.txt \; || true
           ls -lh out
 
       - name: Upload artifacts
