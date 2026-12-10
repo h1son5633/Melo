@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import io.github.h1son5633.melo.data.model.SessionStatus
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
@@ -132,6 +133,13 @@ fun SettingsScreen(
                     Text(
                         "缓存上限 ${settings.cacheMb} MB（播放缓存位于应用缓存目录，可在系统设置中清除）",
                         color = onGlassColor().copy(alpha = 0.7f), fontSize = 13.sp,
+                    )
+                    GlassSlider(
+                        value = settings.cacheMb.toFloat(),
+                        onValueChange = { value ->
+                            viewModel.updateSettings { it.copy(cacheMb = value.roundToInt().coerceIn(64, 2048)) }
+                        },
+                        valueRange = 64f..2048f,
                     )
                 }
             }
