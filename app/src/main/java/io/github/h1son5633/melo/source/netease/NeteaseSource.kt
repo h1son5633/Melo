@@ -258,3 +258,4 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     }
 
     private fun JSONArray?.toTracksPlaylists(): List<PlaylistSummary> = toPlaylists()
+}
