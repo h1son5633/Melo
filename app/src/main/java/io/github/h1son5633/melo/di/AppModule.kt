@@ -23,7 +23,9 @@ object AppModule {
 
     @Provides @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MeloDatabase =
-        Room.databaseBuilder(context, MeloDatabase::class.java, "melo.db").build()
+        Room.databaseBuilder(context, MeloDatabase::class.java, "melo.db")
+            .addMigrations(MeloDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides @Singleton
     fun provideSourceRegistry(store: SessionStore): SourceRegistry =

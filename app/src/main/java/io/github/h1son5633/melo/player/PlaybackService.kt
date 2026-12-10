@@ -26,7 +26,7 @@ class PlaybackService : MediaSessionService() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1001, notification)
-        mediaSession = MediaSession.Builder(this, controller.player).build()
+        mediaSession = MediaSession.Builder(this, controller.playerPublic).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

@@ -12,11 +12,13 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.IOException
 
 /** 每个音源一份的 cookie 罐：内存保存 + 加密落盘（经 SessionStore），重启后恢复登录态。 */
 class PersistentCookieJar(
     private val store: SessionStore,
     private val storeKey: String,
+    private val hostHint: String,
 ) : CookieJar {
     private val cookies = mutableMapOf<String, MutableMap<String, Cookie>>()
     private val mutex = Mutex()
@@ -31,8 +33,8 @@ class PersistentCookieJar(
                 val kv = part.trim().split("=", limit = 2)
                 if (kv.size == 2) kv[0] to kv[1] else null
             }.forEach { (name, value) ->
-                val cookie = Cookie.Builder().name(name).value(value).domain(HOST_HINT).path("/").build()
-                cookies.getOrPut(HOST_HINT) { mutableMapOf() }[name] = cookie
+                val cookie = Cookie.Builder().name(name).value(value).domain(hostHint).path("/").build()
+                cookies.getOrPut(hostHint) { mutableMapOf() }[name] = cookie
             }
             loaded = true
         }
@@ -47,8 +49,13 @@ class PersistentCookieJar(
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val now = System.currentTimeMillis()
-        // 每罐只服务一个平台，恢复的 cookie 直接按未过期返回（域名在保存时已由平台下发）。
-        return cookies.values.flatMap { it.values }.filter { it.expiresAt > now }
+        return cookies.values.flatMap { it.values }
+            .filter { it.expiresAt > now && matchesHost(url.host, it.domain) }
+    }
+
+    private fun matchesHost(host: String, cookieDomain: String): Boolean {
+        val domain = cookieDomain.trimStart('.')
+        return host == domain || host.endsWith(".$domain")
     }
 
     fun headerValue(): String = cookies.values.flatMap { it.values }
@@ -67,8 +74,6 @@ class PersistentCookieJar(
             kotlinx.coroutines.runBlocking { store.putSecret(storeKey, snapshot) }
         }.apply { isDaemon = true }.start()
     }
-
-    private companion object { const val HOST_HINT = "music.163.com" }
 }
 
 fun httpClient(cookieJar: CookieJar): OkHttpClient = OkHttpClient.Builder()
@@ -83,7 +88,8 @@ suspend fun OkHttpClient.getJson(url: String, headers: Map<String, String> = emp
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         newCall(request).execute().use { response ->
-            JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            JSONObject(response.body.string().ifBlank { "{}" })
         }
     }
 
@@ -98,7 +104,8 @@ suspend fun OkHttpClient.postFormJson(
         .apply { headers.forEach { (k, v) -> header(k, v) } }
         .build()
     newCall(request).execute().use { response ->
-        JSONObject(response.body?.string().orEmpty().ifBlank { "{}" })
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+        JSONObject(response.body.string().ifBlank { "{}" })
     }
 }
 
@@ -108,7 +115,10 @@ suspend fun OkHttpClient.getText(url: String, headers: Map<String, String> = emp
             .header("User-Agent", USER_AGENT)
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        newCall(request).execute().use { it.body?.string().orEmpty() }
+        newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            response.body.string()
+        }
     }
 
 const val USER_AGENT =
