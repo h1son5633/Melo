@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "history")
@@ -60,9 +62,18 @@ interface MeloDao {
 
     @Query("DELETE FROM history")
     suspend fun clearHistory()
+
+    @Query("DELETE FROM favorites")
+    suspend fun clearFavorites()
 }
 
-@Database(entities = [HistoryEntity::class, FavoriteEntity::class], version = 1, exportSchema = false)
+@Database(entities = [HistoryEntity::class, FavoriteEntity::class], version = 2, exportSchema = false)
 abstract class MeloDatabase : RoomDatabase() {
     abstract fun dao(): MeloDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+    }
 }

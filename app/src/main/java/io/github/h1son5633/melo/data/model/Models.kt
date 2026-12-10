@@ -41,7 +41,14 @@ data class PlaybackAddress(
     val alternatives: List<String> = emptyList(),
     val cacheIdentity: String,
     val expiresAtEpochMs: Long? = null,
-)
+) {
+    fun isValid(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMs == null || expiresAtEpochMs > nowEpochMs
+
+    fun playableUrls(): List<String> = listOf(url) + alternatives.filter { it.isNotBlank() }
+
+    fun urlAt(index: Int): String? = playableUrls().getOrNull(index)
+}
 
 data class LyricLine(val timeMs: Long, val text: String, val translation: String? = null)
 
