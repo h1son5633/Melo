@@ -128,6 +128,9 @@ class MainViewModel @Inject constructor(
             store.getPlain("settings.quality")?.let { v ->
                 _settings.value = _settings.value.copy(quality = v)
             }
+            store.getPlain("settings.cacheMb")?.toIntOrNull()?.let { v ->
+                _settings.value = _settings.value.copy(cacheMb = v.coerceIn(64, 2048))
+            }
             store.getPlain("source.current")?.let { _sourceId.value = it }
             store.getPlain("search.history")?.let { raw ->
                 runCatching {
@@ -248,9 +251,9 @@ class MainViewModel @Inject constructor(
     }
 
     fun performSearch() {
-        val query = _search.value.query.trim()
-        if (query.isBlank()) return
         viewModelScope.launch {
+            val query = _search.value.query.trim()
+            if (query.isBlank()) return
             _search.value = _search.value.copy(loading = true)
             val type = when (_search.value.typeIndex) {
                 1 -> SearchType.ALBUM; 2 -> SearchType.ARTIST; else -> SearchType.SONG
@@ -307,6 +310,7 @@ class MainViewModel @Inject constructor(
             store.putPlain("settings.reduceMotion", s.reduceMotion.toString())
             store.putPlain("settings.reduceTransparency", s.reduceTransparency.toString())
             store.putPlain("settings.quality", s.quality)
+            store.putPlain("settings.cacheMb", s.cacheMb.toString())
         }
     }
 
