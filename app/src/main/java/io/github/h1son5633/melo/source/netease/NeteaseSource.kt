@@ -31,7 +31,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     override val displayName = "网易云音乐"
     override val webLoginUrl = "https://music.163.com/m/login"
 
-    private val jar = PersistentCookieJar(store, "netease.cookies")
+    private val jar = PersistentCookieJar(store, "netease.cookies", "music.163.com")
     private val client = httpClient(jar)
 
     private suspend fun ready() = jar.ensureLoaded()
@@ -189,13 +189,25 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         }.getOrNull()
         val item = json?.optJSONArray("data")?.optJSONObject(0)
         val url = item?.optString("url").orEmpty()
+        val outer = "https://music.163.com/song/media/outer/url?id=${track.remoteId}.mp3"
+        val headers = mapOf("Referer" to "https://music.163.com/")
+        val expiresAt = System.currentTimeMillis() + 18 * 60_000L
         if (url.isBlank()) {
-            // 官方外链（非会员曲目可用）：仍无结果即视为账号无权限，按规格跳下一首。
-            val outer = "https://music.163.com/song/media/outer/url?id=${track.remoteId}.mp3"
-            if (item == null) return PlaybackAddress(outer, cacheIdentity = track.stableId)
+            if (item == null) return PlaybackAddress(
+                url = outer,
+                headers = headers,
+                cacheIdentity = track.stableId,
+                expiresAtEpochMs = expiresAt,
+            )
             throw PlaybackPermissionException("当前账号无此曲目的播放权限")
         }
-        return PlaybackAddress(url, cacheIdentity = track.stableId)
+        return PlaybackAddress(
+            url = url,
+            headers = headers,
+            alternatives = listOf(outer),
+            cacheIdentity = track.stableId,
+            expiresAtEpochMs = expiresAt,
+        )
     }
 
     override suspend fun lyrics(track: Track): Lyrics {
@@ -246,4 +258,3 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     }
 
     private fun JSONArray?.toTracksPlaylists(): List<PlaylistSummary> = toPlaylists()
-}
