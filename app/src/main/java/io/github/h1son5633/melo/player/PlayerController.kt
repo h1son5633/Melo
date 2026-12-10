@@ -2,19 +2,34 @@ package io.github.h1son5633.melo.player
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.h1son5633.melo.data.local.HistoryEntity
 import io.github.h1son5633.melo.data.local.MeloDatabase
 import io.github.h1son5633.melo.data.local.SessionStore
+import io.github.h1son5633.melo.data.model.PlaybackAddress
 import io.github.h1son5633.melo.data.model.PlaybackPermissionException
+import io.github.h1son5633.melo.data.model.SessionExpiredException
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.source.SourceRegistry
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
 
 enum class PlayMode { SEQUENCE, SHUFFLE, REPEAT_ONE }
 
@@ -44,9 +58,8 @@ data class PlayerUiState(
 }
 
 /**
- * 播放内核（规格 §6）：ExoPlayer + MediaSessionService 前台服务。
- * 地址在播放时经音源 resolve() 解析（ResolvingDataSource 语义的等价实现：先解析后建 MediaItem，
- * 并保留 alternatives 作为失败回退地址）；连续 3 首失败暂停并提示；队列/进度落盘恢复（不自动播放）。
+ * 播放内核：ExoPlayer + MediaSessionService。队列先只建元数据 MediaItem；真实播放地址在
+ * DataSource 准备阶段按需解析，并按过期时间刷新、按备用地址顺序回退。
  */
 @Singleton
 class PlayerController @Inject constructor(
@@ -55,11 +68,53 @@ class PlayerController @Inject constructor(
     private val database: MeloDatabase,
     private val store: SessionStore,
 ) {
-    val player: ExoPlayer = ExoPlayer.Builder(context).build()
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(Dispatchers.Main)
     private var sleepJob: Job? = null
     private var consecutiveFailures = 0
+
+    private val addressCache = mutableMapOf<String, PlaybackAddress>()
+    private val alternativeIndex = mutableMapOf<String, Int>()
+    private val cacheMaxBytes: Long = runBlocking(Dispatchers.IO) {
+        store.getPlain("settings.cacheMb")?.toIntOrNull()?.coerceIn(64, 2048) ?: 512
+    }.toLong() * 1024L * 1024L
+    private val playbackCache: SimpleCache? = runCatching {
+        val cacheDir = File(appContext.cacheDir, "media-cache")
+        SimpleCache(cacheDir, LeastRecentlyUsedCacheEvictor(cacheMaxBytes))
+    }.getOrNull()
+
+    private val resolver = object : ResolvingDataSource.Resolver {
+        override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+            val uri = dataSpec.uri
+            if (uri.scheme != PLACEHOLDER_SCHEME) return dataSpec
+            val stableId = uri.lastPathSegment ?: throw IOException("缺少曲目 ID")
+            val track = _state.value.queue.firstOrNull { it.stableId == stableId }
+                ?: throw IOException("曲目不在当前队列中")
+            if (track.sourceId == "local") {
+                return dataSpec.withUri(Uri.parse(track.remoteId))
+            }
+            val address = resolveCachedAddress(track)
+            val index = alternativeIndex[stableId] ?: 0
+            val resolvedUrl = address.urlAt(index) ?: throw IOException("播放地址不可用")
+            return dataSpec
+                .withUri(Uri.parse(resolvedUrl))
+                .withRequestHeaders(address.headers)
+        }
+    }
+
+    private val player: ExoPlayer = run {
+        val upstream = OkHttpDataSource.Factory(OkHttpClient())
+        val resolving = ResolvingDataSource.Factory(upstream, resolver)
+        val cacheFactory = CacheDataSource.Factory().apply {
+            playbackCache?.let { setCache(it) }
+            setUpstreamDataSourceFactory(resolving)
+        }
+        ExoPlayer.Builder(appContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
+            .build()
+    }
+
+    val playerPublic: ExoPlayer get() = player
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -73,6 +128,7 @@ class PlayerController @Inject constructor(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val index = player.currentMediaItemIndex
                 _state.value = _state.value.copy(currentIndex = index)
+                consecutiveFailures = 0
                 _state.value.current?.let { track ->
                     scope.launch(Dispatchers.IO) {
                         database.dao().upsertHistory(track.toHistoryEntity())
@@ -82,7 +138,7 @@ class PlayerController @Inject constructor(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                onTrackFailed("播放失败，已跳到下一首")
+                handlePlaybackError(error)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -104,6 +160,8 @@ class PlayerController @Inject constructor(
     fun playQueue(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
         startService()
+        addressCache.clear()
+        alternativeIndex.clear()
         _state.value = _state.value.copy(queue = tracks, currentIndex = startIndex, message = null)
         scope.launch { buildAndPlay(tracks, startIndex) }
     }
@@ -130,15 +188,11 @@ class PlayerController @Inject constructor(
         val current = _state.value.current ?: return
         val index = _state.value.currentIndex
         val position = player.currentPosition
-        scope.launch {
-            val address = runCatching {
-                registry.get(current.sourceId).resolve(current, quality)
-            }.getOrNull() ?: return@launch
-            val item = mediaItem(current, address.url)
-            player.replaceMediaItem(index, item)
-            player.seekTo(index, position)
-            player.play()
-        }
+        addressCache.remove(current.stableId)
+        alternativeIndex.remove(current.stableId)
+        player.replaceMediaItem(index, mediaItem(current))
+        player.seekTo(index, position)
+        player.play()
     }
 
     fun moveQueueItem(from: Int, to: Int) {
@@ -169,49 +223,67 @@ class PlayerController @Inject constructor(
     fun clearMessage() { _state.value = _state.value.copy(message = null) }
 
     private suspend fun buildAndPlay(tracks: List<Track>, startIndex: Int) {
-        val items = mutableListOf<MediaItem>()
-        var failures = 0
-        for (track in tracks) {
-            if (track.sourceId == "local") {
-                items += mediaItem(track, track.remoteId)
-                continue
-            }
-            val address = runCatching {
-                registry.get(track.sourceId).resolve(track, _state.value.quality)
-            }.getOrElse { error ->
-                failures++
-                if (error is PlaybackPermissionException) {
-                    _state.value = _state.value.copy(message = "当前账号无此曲目的播放权限")
-                }
-                null
-            }
-            if (address == null) {
-                items += MediaItem.Builder().setMediaId(track.stableId).build()
-            } else {
-                items += mediaItem(track, address.url)
-            }
-        }
-        if (failures >= tracks.size) {
-            _state.value = _state.value.copy(message = "所选曲目暂时无法播放")
-            return
-        }
+        val items = tracks.map { mediaItem(it) }
         player.setMediaItems(items, startIndex, 0L)
         player.prepare()
         player.play()
     }
 
-    private fun mediaItem(track: Track, url: String): MediaItem = MediaItem.Builder()
-        .setMediaId(track.stableId)
-        .setUri(url)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artists)
-                .setAlbumTitle(track.album)
-                .setArtworkUri(track.artworkUrl?.let { android.net.Uri.parse(it) })
-                .build(),
-        )
-        .build()
+    private fun mediaItem(track: Track): MediaItem {
+        val uri = if (track.sourceId == "local") {
+            Uri.parse(track.remoteId)
+        } else {
+            Uri.parse("$PLACEHOLDER_SCHEME://track/${track.stableId}")
+        }
+        return MediaItem.Builder()
+            .setMediaId(track.stableId)
+            .setUri(uri)
+            .setCustomCacheKey(track.stableId)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artists)
+                    .setAlbumTitle(track.album)
+                    .setArtworkUri(track.artworkUrl?.let { Uri.parse(it) })
+                    .build(),
+            )
+            .build()
+    }
+
+    private fun resolveCachedAddress(track: Track): PlaybackAddress {
+        synchronized(addressCache) {
+            addressCache[track.stableId]?.takeIf { it.isValid() }?.let { return it }
+            addressCache.remove(track.stableId)
+        }
+        val address = runBlocking(Dispatchers.IO) {
+            try {
+                registry.get(track.sourceId).resolve(track, _state.value.quality)
+            } catch (e: PlaybackPermissionException) {
+                throw IOException(e.message ?: "当前账号无此曲目的播放权限", e)
+            } catch (e: SessionExpiredException) {
+                throw IOException(e.message ?: "登录已过期", e)
+            }
+        }
+        synchronized(addressCache) { addressCache[track.stableId] = address }
+        return address
+    }
+
+    private fun handlePlaybackError(error: PlaybackException) {
+        val track = _state.value.current ?: run { onTrackFailed("播放失败"); return }
+        val cached = addressCache[track.stableId]
+        val currentAlt = alternativeIndex[track.stableId] ?: 0
+        if (cached != null && currentAlt < cached.playableUrls().lastIndex) {
+            alternativeIndex[track.stableId] = currentAlt + 1
+            _state.value = _state.value.copy(message = "正在切换备用线路")
+            val index = player.currentMediaItemIndex
+            val position = player.currentPosition
+            player.replaceMediaItem(index, mediaItem(track))
+            player.seekTo(index, position)
+            return
+        }
+        val permission = error.cause is PlaybackPermissionException
+        onTrackFailed(if (permission) "当前账号无此曲目的播放权限" else error.cause?.message ?: "播放失败，已跳到下一首")
+    }
 
     private fun onTrackFailed(message: String) {
         consecutiveFailures++
@@ -271,13 +343,7 @@ class PlayerController @Inject constructor(
             val index = store.getPlain("playback.index")?.toIntOrNull() ?: 0
             if (tracks.isNotEmpty()) {
                 _state.value = _state.value.copy(queue = tracks, currentIndex = index.coerceIn(0, tracks.lastIndex))
-                // 恢复队列但不自动播放（规格 §6）；用户点播后由 buildAndPlay 解析地址。
-                val items = tracks.map { track ->
-                    MediaItem.Builder().setMediaId(track.stableId)
-                        .setMediaMetadata(
-                            MediaMetadata.Builder().setTitle(track.title).setArtist(track.artists).build(),
-                        ).build()
-                }
+                val items = tracks.map { mediaItem(it) }
                 player.setMediaItems(items, _state.value.currentIndex, 0L)
                 player.prepare()
             }
@@ -289,4 +355,8 @@ class PlayerController @Inject constructor(
         artists = artists, album = album, artworkUrl = artworkUrl, durationMs = durationMs,
         opaqueJson = JSONObject(opaque).toString(), playedAtEpochMs = System.currentTimeMillis(),
     )
+
+    private companion object {
+        const val PLACEHOLDER_SCHEME = "melo"
+    }
 }
