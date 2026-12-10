@@ -6,8 +6,38 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+
+/** 把 PathParser 的节点逐个落到 PathBuilder 上（新版 Compose 已无 addPathNodes，自己映射）。 */
+private fun PathBuilder.applyNodes(nodes: List<PathNode>) {
+    for (n in nodes) {
+        when (n) {
+            is PathNode.MoveTo -> moveTo(n.x, n.y)
+            is PathNode.RelativeMoveTo -> moveToRelative(n.dx, n.dy)
+            is PathNode.LineTo -> lineTo(n.x, n.y)
+            is PathNode.RelativeLineTo -> lineToRelative(n.dx, n.dy)
+            is PathNode.HorizontalTo -> horizontalLineTo(n.x)
+            is PathNode.RelativeHorizontalTo -> horizontalLineToRelative(n.dx)
+            is PathNode.VerticalTo -> verticalLineTo(n.y)
+            is PathNode.RelativeVerticalTo -> verticalLineToRelative(n.dy)
+            is PathNode.QuadTo -> quadTo(n.x1, n.y1, n.x2, n.y2)
+            is PathNode.RelativeQuadTo -> quadToRelative(n.dx1, n.dy1, n.dx2, n.dy2)
+            is PathNode.ReflectiveQuadTo -> reflectiveQuadTo(n.x, n.y)
+            is PathNode.RelativeReflectiveQuadTo -> reflectiveQuadToRelative(n.dx, n.dy)
+            is PathNode.CurveTo -> curveTo(n.x1, n.y1, n.x2, n.y2, n.x3, n.y3)
+            is PathNode.RelativeCurveTo -> curveToRelative(n.dx1, n.dy1, n.dx2, n.dy2, n.dx3, n.dy3)
+            is PathNode.ReflectiveCurveTo -> reflectiveCurveTo(n.x1, n.y1)
+            is PathNode.RelativeReflectiveCurveTo -> reflectiveCurveToRelative(n.dx1, n.dy1)
+            is PathNode.ArcTo -> arcTo(n.horizontalEllipseRadius, n.verticalEllipseRadius, n.theta, n.isMoreThanHalf, n.isPositiveArc, n.x1, n.y1)
+            is PathNode.RelativeArcTo -> arcToRelative(n.horizontalEllipseRadius, n.verticalEllipseRadius, n.theta, n.isMoreThanHalf, n.isPositiveArc, n.dx1, n.dy1)
+            is PathNode.Close -> close()
+        }
+    }
+}
 
 /** 自绘细线图标（规格 §3.1：描边 1.75、圆角端点，不引入 material-icons-extended）。 */
 private fun lineIcon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
@@ -24,14 +54,14 @@ private fun ImageVector.Builder.strokePath(data: String) {
         strokeLineCap = StrokeCap.Round,
         strokeLineJoin = StrokeJoin.Round,
         pathFillType = PathFillType.NonZero,
-    ) { addPathNodes(androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toNodes()) }
+    ) { applyNodes(PathParser().parsePathString(data).toNodes()) }
 }
 
 private fun ImageVector.Builder.fillPath(data: String) {
     path(
         fill = SolidColor(Color.Black),
         pathFillType = PathFillType.NonZero,
-    ) { addPathNodes(androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toNodes()) }
+    ) { applyNodes(PathParser().parsePathString(data).toNodes()) }
 }
 
 object MeloIcons {
