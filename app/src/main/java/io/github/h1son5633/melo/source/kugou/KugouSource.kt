@@ -30,7 +30,7 @@ class KugouSource(store: SessionStore) : MusicSource {
     override val displayName = "酷狗音乐"
     override val webLoginUrl = "https://h5.kugou.com/apps/loginQRCode/html/index.html"
 
-    private val jar = PersistentCookieJar(store, "kugou.cookies")
+    private val jar = PersistentCookieJar(store, "kugou.cookies", "kugou.com")
     private val client = httpClient(jar)
 
     override suspend fun sessionStatus(): SessionStatus {
@@ -148,6 +148,7 @@ class KugouSource(store: SessionStore) : MusicSource {
         if (url.isBlank()) throw PlaybackPermissionException("当前账号无此曲目的播放权限")
         return PlaybackAddress(
             url = url,
+            headers = mapOf("Referer" to "https://www.kugou.com/"),
             cacheIdentity = track.stableId,
         )
     }
