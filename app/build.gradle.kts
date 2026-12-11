@@ -1,5 +1,4 @@
 import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -7,8 +6,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// 发布签名：优先读仓库根目录 keystore.properties（不入库，见 .gitignore）；
-// CI 无此文件时由 workflow 生成一次性 keystore 并写入该文件后再次构建。
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties()
 val hasReleaseSigning = keystorePropertiesFile.exists()
@@ -78,6 +75,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 tasks.matching { it.name.contains("ComposeMapping") }.configureEach { enabled = false }
 
 dependencies {
+    implementation(libs.kyant.backdrop)
+    implementation(libs.kyant.shapes)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

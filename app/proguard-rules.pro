@@ -20,6 +20,10 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
+# Kyant Backdrop / Shapes
+-keep class com.kyant.backdrop.** { *; }
+-keep class com.kyant.shapes.** { *; }
+
 # Media3 / ExoPlayer
 -dontwarn com.google.android.exoplayer2.**
 -dontwarn androidx.media3.**
