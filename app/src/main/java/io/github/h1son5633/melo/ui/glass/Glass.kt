@@ -34,10 +34,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 
-/**
- * 磨砂玻璃令牌（规格 §3.1）：所有玻璃组件只读这里。参数思路来自松果 GlassConfig /
- * GlassParameters（圆角平滑、双层模糊、按下/松手弹簧）与 figma-glass-ui 规格默认值。
- */
 object GlassTokens {
     const val cornerSmoothing = 0.8f
     val cardCorner = 28.dp
@@ -53,6 +49,12 @@ object GlassTokens {
     val onGlassLight = Color(0xFF1D2033)
     val onGlassDark = Color(0xFFFFFFFF)
     val shadowColor = Color(0xFF2A2A6E)
+    val contactShadowOffset = 2.dp
+    val contactShadowBlur = 4.dp
+    const val contactShadowAlpha = 0.18f
+    val floatingShadowOffset = 12.dp
+    val floatingShadowBlur = 32.dp
+    const val floatingShadowAlpha = 0.10f
 
     fun pressSpring() = spring<Float>(dampingRatio = 0.55f, stiffness = 900f)
     fun releaseSpring() = spring<Float>(
@@ -62,7 +64,7 @@ object GlassTokens {
 
 data class GlassEnvironment(
     val dark: Boolean,
-    val strength: Float = 0.7f,       // 玻璃强度 0..1（设置滑块 0-100 线性映射）
+    val strength: Float = 0.7f,
     val reduceMotion: Boolean = false,
     val reduceTransparency: Boolean = false,
 )
@@ -83,12 +85,13 @@ fun rememberGlassEnvironment(
 @Composable
 fun fillColor(alphaBoost: Float = 1f): Color {
     val env = LocalGlass.current
+    val legacyBoost = if (android.os.Build.VERSION.SDK_INT < 31) 1.25f else 1f
     val base = if (env.reduceTransparency) {
         if (env.dark) Color(0xFF23233A) else Color(0xFFF2F2F7)
     } else if (env.dark) {
-        Color.White.copy(alpha = GlassTokens.darkFillAlpha * alphaBoost) 
+        Color.White.copy(alpha = (GlassTokens.darkFillAlpha * alphaBoost * legacyBoost).coerceIn(0f, 0.32f))
     } else {
-        Color.White.copy(alpha = (GlassTokens.lightFillAlpha + env.strength * 0.1f) * alphaBoost)
+        Color.White.copy(alpha = ((GlassTokens.lightFillAlpha + env.strength * 0.1f) * alphaBoost * legacyBoost).coerceIn(0f, 0.68f))
     }
     return base
 }
@@ -99,7 +102,6 @@ fun onGlassColor(): Color {
     return if (env.dark) GlassTokens.onGlassDark else GlassTokens.onGlassLight
 }
 
-/** 全 App 共用一个背景采样层（规格 §3.2）：渐变 + 3 个缓慢漂移光斑。 */
 @Composable
 fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val env = LocalGlass.current
@@ -123,9 +125,7 @@ fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.
             .fillMaxSize()
             .background(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(1200f, 1600f))),
     ) {
-        val blobs = listOf(
-            Color(0xFF8FB8FF), Color(0xFFD9A7FF), Color(0xFFFFC9A3),
-        )
+        val blobs = listOf(Color(0xFF8FB8FF), Color(0xFFD9A7FF), Color(0xFFFFC9A3))
         blobs.forEachIndexed { index, color ->
             val dx = sin((drift * 6.28f) + index * 2.1f) * 40f
             val dy = sin((drift * 6.28f) + index * 1.3f + 1f) * 30f
@@ -134,10 +134,7 @@ fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.
                     .offset(x = (index * 120).dp + dx.dp, y = (index * 180 + 40).dp + dy.dp)
                     .fillMaxSize(0.7f)
                     .blur(120.dp)
-                    .background(
-                        Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)),
-                        CircleShape,
-                    ),
+                    .background(Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)), CircleShape),
             )
         }
         content()
@@ -173,17 +170,20 @@ fun GlassSurface(
     )
     var base = modifier
         .scale(scale)
-        .shadow(8.dp, shape, clip = false, ambientColor = GlassTokens.shadowColor.copy(alpha = 0.18f), spotColor = GlassTokens.shadowColor.copy(alpha = 0.10f))
+        .shadow(
+            elevation = GlassTokens.contactShadowOffset, shape = shape, clip = false,
+            ambientColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.contactShadowAlpha),
+            spotColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.contactShadowAlpha),
+        )
+        .shadow(
+            elevation = GlassTokens.floatingShadowOffset, shape = shape, clip = false,
+            ambientColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.floatingShadowAlpha),
+            spotColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.floatingShadowAlpha),
+        )
         .clip(shape)
-    if (android.os.Build.VERSION.SDK_INT >= 31 && !env.reduceTransparency) {
-        base = base.background(fill)
-    } else {
-        base = base.background(fill)
-    }
+        .background(fill)
     base = base.border(1.dp, highlight, shape)
-    if (onClick != null) {
-        base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
-    }
+    if (onClick != null) base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
     Box(modifier = base, content = content)
 }
 
@@ -194,10 +194,5 @@ fun GlassCircleButton(
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    GlassSurface(
-        modifier = modifier.size(size),
-        shape = CircleShape,
-        onClick = onClick,
-        content = content,
-    )
+    GlassSurface(modifier = modifier.size(size), shape = CircleShape, onClick = onClick, content = content)
 }
