@@ -35,8 +35,9 @@ import io.github.h1son5633.melo.ui.components.BottomNavigationCapsule
 import io.github.h1son5633.melo.ui.components.MiniPlayer
 import io.github.h1son5633.melo.ui.components.NavTab
 import io.github.h1son5633.melo.ui.components.TrackRow
+import io.github.h1son5633.melo.ui.glass.GlassButton
 import io.github.h1son5633.melo.ui.glass.GlassEnvironment
-import io.github.h1son5633.melo.ui.glass.GlassSurface
+import io.github.h1son5633.melo.ui.glass.GlassToast
 import io.github.h1son5633.melo.ui.glass.LocalGlass
 import io.github.h1son5633.melo.ui.glass.MeloBackground
 import io.github.h1son5633.melo.ui.glass.MeloIcons
@@ -54,26 +55,15 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     val playerState by player.state.collectAsState()
     val context = LocalContext.current
 
-    val dark = when (settings.themeMode) {
-        1 -> false
-        2 -> true
-        else -> androidx.compose.foundation.isSystemInDarkTheme()
-    }
-    val env = GlassEnvironment(
-        dark = dark,
-        strength = settings.glassStrength,
-        reduceMotion = settings.reduceMotion,
-        reduceTransparency = settings.reduceTransparency,
-    )
+    val dark = when (settings.themeMode) { 1 -> false; 2 -> true; else -> androidx.compose.foundation.isSystemInDarkTheme() }
+    val env = GlassEnvironment(dark = dark, strength = settings.glassStrength, reduceMotion = settings.reduceMotion, reduceTransparency = settings.reduceTransparency)
 
     var showSearch by remember { mutableStateOf(false) }
     var showPlayer by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
-    val webLoginLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
+    val webLoginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val sourceId = result.data?.getStringExtra(WebSignInActivity.EXTRA_SOURCE_ID)
             if (sourceId != null) viewModel.onWebLoginFinished(sourceId)
@@ -82,121 +72,45 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
 
     CompositionLocalProvider(LocalGlass provides env) {
         MeloBackground {
-            val tabs = remember {
-                listOf(
-                    NavTab("主页", MeloIcons.Home),
-                    NavTab("资料库", MeloIcons.Library),
-                    NavTab("设置", MeloIcons.Settings),
-                )
-            }
+            val tabs = remember { listOf(NavTab("主页", MeloIcons.Home), NavTab("资料库", MeloIcons.Library), NavTab("设置", MeloIcons.Settings)) }
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
             val scope = rememberCoroutineScope()
 
             when {
-                showPlayer -> {
-                    NowPlayingScreen(
-                        viewModel = viewModel, player = player,
-                        onClose = { showPlayer = false },
-                    )
-                }
-                openedPlaylist != null -> {
-                    PlaylistScreen(
-                        viewModel = viewModel,
-                        playlist = openedPlaylist!!,
-                        onBack = { openedPlaylist = null },
-                        onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                    )
-                }
+                showPlayer -> NowPlayingScreen(viewModel = viewModel, player = player, onClose = { showPlayer = false })
+                openedPlaylist != null -> PlaylistScreen(viewModel = viewModel, playlist = openedPlaylist!!, onBack = { openedPlaylist = null }, onPlay = { tracks, index -> player.playQueue(tracks, index) })
                 showSearch -> {
-                    SearchScreen(
-                        viewModel = viewModel,
-                        onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                        onOpenPlaylist = { playlist ->
-                            viewModel.openPlaylist(playlist); openedPlaylist = playlist
-                        },
-                    )
+                    SearchScreen(viewModel = viewModel, onPlay = { tracks, index -> player.playQueue(tracks, index) }, onOpenPlaylist = { playlist -> viewModel.openPlaylist(playlist); openedPlaylist = playlist })
                     LaunchedEffect(Unit) { }
                 }
-                else -> {
-                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                        when (page) {
-                            0 -> HomeScreen(
-                                viewModel = viewModel,
-                                onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                                onOpenPlaylist = { playlist ->
-                                    viewModel.openPlaylist(playlist); openedPlaylist = playlist
-                                },
-                                onAccountClick = { showAuth = true },
-                            )
-                            1 -> LibraryScreen(
-                                viewModel = viewModel,
-                                onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            )
-                            else -> SettingsScreen(
-                                viewModel = viewModel,
-                                onLoginClick = { showAuth = true },
-                                onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
-                            )
-                        }
+                else -> HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                    when (page) {
+                        0 -> HomeScreen(viewModel = viewModel, onPlay = { tracks, index -> player.playQueue(tracks, index) }, onOpenPlaylist = { playlist -> viewModel.openPlaylist(playlist); openedPlaylist = playlist }, onAccountClick = { showAuth = true })
+                        1 -> LibraryScreen(viewModel = viewModel, onPlay = { tracks, index -> player.playQueue(tracks, index) })
+                        else -> SettingsScreen(viewModel = viewModel, onLoginClick = { showAuth = true }, onSleepTimer = { minutes -> player.setSleepTimer(minutes) })
                     }
                 }
             }
 
             if (!showPlayer) {
-                Column(
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    MiniPlayer(
-                        track = playerState.current,
-                        isPlaying = playerState.isPlaying,
-                        onTogglePlay = { player.togglePlay() },
-                        onNext = { player.next() },
-                        onPrevious = { player.previous() },
-                        onOpen = { showPlayer = true },
-                    )
+                Column(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    MiniPlayer(track = playerState.current, isPlaying = playerState.isPlaying, onTogglePlay = { player.togglePlay() }, onNext = { player.next() }, onPrevious = { player.previous() }, onOpen = { showPlayer = true })
                     if (playerState.current != null) Spacer(Modifier.height(12.dp))
-                    BottomNavigationCapsule(
-                        tabs = tabs,
-                        selectedIndex = pagerState.currentPage,
-                        onSelect = { index ->
-                            showSearch = false
-                            scope.launch { pagerState.animateScrollToPage(index) }
-                        },
-                        onSearchClick = { showSearch = true },
-                        collapsed = false,
-                    )
+                    BottomNavigationCapsule(tabs = tabs, selectedIndex = pagerState.currentPage, onSelect = { index -> showSearch = false; scope.launch { pagerState.animateScrollToPage(index) } }, onSearchClick = { showSearch = true }, collapsed = false)
                 }
             }
 
             playerState.message?.let { message ->
-                GlassSurface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 24.dp, end = 24.dp),
-                    onClick = { player.clearMessage() },
-                ) {
-                    Text(
-                        message, color = onGlassColor(), fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    )
-                }
+                GlassToast(message = message, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 24.dp, end = 24.dp), onClick = { player.clearMessage() })
             }
 
             if (showAuth) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    AuthSheetContent(
-                        viewModel = viewModel,
-                        onWebLogin = { sourceIdForLogin ->
-                            val source = viewModel.sources.first { it.id == sourceIdForLogin }
-                            val domain = if (sourceIdForLogin == "netease") "https://music.163.com" else "https://www.kugou.com"
-                            webLoginLauncher.launch(
-                                WebSignInActivity.intent(context, source.webLoginUrl ?: domain, sourceIdForLogin, domain),
-                            )
-                        },
-                        modifier = Modifier.padding(bottom = 24.dp),
-                    )
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.BottomCenter) {
+                    AuthSheetContent(viewModel = viewModel, onWebLogin = { sourceIdForLogin ->
+                        val source = viewModel.sources.first { it.id == sourceIdForLogin }
+                        val domain = if (sourceIdForLogin == "netease") "https://music.163.com" else "https://www.kugou.com"
+                        webLoginLauncher.launch(WebSignInActivity.intent(context, source.webLoginUrl ?: domain, sourceIdForLogin, domain))
+                    }, modifier = Modifier.padding(bottom = 24.dp))
                 }
             }
         }
@@ -204,28 +118,16 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
 }
 
 @Composable
-private fun PlaylistScreen(
-    viewModel: MainViewModel,
-    playlist: PlaylistSummary,
-    onBack: () -> Unit,
-    onPlay: (List<io.github.h1son5633.melo.data.model.Track>, Int) -> Unit,
-) {
+private fun PlaylistScreen(viewModel: MainViewModel, playlist: PlaylistSummary, onBack: () -> Unit, onPlay: (List<io.github.h1son5633.melo.data.model.Track>, Int) -> Unit) {
     val tracks by viewModel.playlistTracks.collectAsState()
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(20.dp))
-        GlassSurface(onClick = onBack) {
-            Text("返回", color = onGlassColor(), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-        }
+        GlassButton(onClick = onBack) { Text("返回", color = onGlassColor(), fontSize = 14.sp) }
         Spacer(Modifier.height(16.dp))
         Text(playlist.name, color = onGlassColor(), fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
-        androidx.compose.foundation.lazy.LazyColumn(
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 190.dp),
-        ) {
-            items(tracks.size, key = { tracks[it].stableId }, contentType = { "track" }) { index ->
-                TrackRow(track = tracks[index], onClick = { onPlay(tracks, index) })
-            }
+        androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 190.dp)) {
+            items(tracks.size, key = { tracks[it].stableId }, contentType = { "track" }) { index -> TrackRow(track = tracks[index], onClick = { onPlay(tracks, index) }) }
         }
     }
 }
