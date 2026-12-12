@@ -67,6 +67,7 @@ fun HomeScreen(
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onAccountClick: () -> Unit,
     onSettingsClick: (() -> Unit)? = null,
+    onSearchClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     currentStableId: String? = null,
     isPlaying: Boolean = false,
@@ -111,6 +112,40 @@ fun HomeScreen(
                             )
                         } else {
                             Icon(MeloIcons.User, null, tint = onGlassColor(), modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (onSearchClick != null) {
+            item(key = "search-bar", contentType = "search") {
+                // 松果 TopLevelSearchChrome 数值：行高 48dp、胶囊表面 44dp 全圆角、
+                // 松果玻璃、内边距横 14dp、图标 24dp、图标文字间距 8dp、
+                // 占位 16sp/行高 22sp；点按进搜索页，不自动弹键盘
+                Box(
+                    Modifier.fillMaxWidth().height(48.dp).entrance(1, "home-search"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = CircleShape,
+                        role = GlassRole.Shell,
+                        haloScale = 0.35f,
+                        onClick = onSearchClick,
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                MeloIcons.Search, null, tint = secondaryGlassColor(),
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Text(
+                                "搜索歌曲、歌单", color = secondaryGlassColor(),
+                                fontSize = 16.sp, lineHeight = 22.sp,
+                            )
                         }
                     }
                 }

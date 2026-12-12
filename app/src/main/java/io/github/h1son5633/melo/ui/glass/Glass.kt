@@ -111,16 +111,18 @@ private data class GlassRecipe(
     val washDark: Float,
 )
 
-// 全部玻璃元素统一松果 chrome 配方（SongChromeReferenceMaterial
-// OpticalRecipe）：壳 diffusion 3.5/bevel 11/refraction 18、弹层 8/12/18、
-// 透镜 0.45/7/5。wash 松果原值仅 0.035–0.08（靠 shader 保护+墨色自适应），
-// Melo 文字色固定，wash 适度抬到 0.14–0.22 保可读，仍远低于旧版 0.34–0.52
-// 的实心粉雾；无外阴影（shadow=null 同松果），只有 faint contact outline。
+// 完全松果数值（用户定版「完全是松果的玻璃」），逐项出处：
+// Shell/Lens/Popover = SongChromeReferenceMaterial.kt SharedShellOptics /
+// SelectionOptics / PopoverOptics（diffusion/bevel/refraction/lightWash/darkWash
+// 原样）；Card = LiquidGlassMaterial.kt LiquidGlassMaterialOptics
+// （FloatingBlurDp 6 / EdgeDp 16 / RefractionDp 8）+ 壳 wash。
+// 无外阴影 shadow=null、highlight 1.2dp/0.65dp/Ambient 0.40·0.48、
+// 表面密度黑 0.035/白 0.010，均同 SongChromeReferenceMaterial。
 private fun recipe(role: GlassRole): GlassRecipe = when (role) {
-    GlassRole.Shell -> GlassRecipe(3.5f, 11f, 18f, 0.16f, 0.14f)
-    GlassRole.Lens -> GlassRecipe(0.45f, 7f, 5f, 0.06f, 0.05f)
-    GlassRole.Popover -> GlassRecipe(8f, 12f, 18f, 0.22f, 0.20f)
-    GlassRole.Card -> GlassRecipe(6f, 8f, 12f, 0.14f, 0.12f)
+    GlassRole.Shell -> GlassRecipe(3.5f, 11f, 18f, 0.035f, 0.05f)
+    GlassRole.Lens -> GlassRecipe(0.45f, 7f, 5f, 0.005f, 0.012f)
+    GlassRole.Popover -> GlassRecipe(8f, 12f, 18f, 0.07f, 0.08f)
+    GlassRole.Card -> GlassRecipe(6f, 16f, 8f, 0.035f, 0.05f)
 }
 
 data class GlassEnvironment(
@@ -176,7 +178,7 @@ fun Modifier.glassOutlineShadow(shape: Shape, strength: () -> Float = { 1f }): M
                 is Outline.Generic -> addPath(outline.path)
             }
         }
-        val layers = listOf(6f to 0.010f, 3f to 0.018f).map { (width, alpha) ->
+        val layers = listOf(14f to 0.018f, 9f to 0.025f, 4f to 0.035f).map { (width, alpha) ->
             Stroke(width.dp.toPx()) to alpha
         }
         onDrawBehind {
@@ -234,10 +236,8 @@ fun Modifier.meloGlass(
             .border(1.dp, highlight, shape)
     }
     val r = recipe(role)
-    val strength = env.strength.coerceIn(0f, 1f)
-    val blurDp = r.blurDp * (0.45f + 0.85f * strength)
-    val wash = (if (env.dark) r.washDark else r.washLight) * washScale *
-        (1.25f - 0.45f * strength)
+    val blurDp = r.blurDp
+    val wash = (if (env.dark) r.washDark else r.washLight) * washScale
     val dark = env.dark
     return this
         .glassOutlineShadow(shape, strength = { haloScale })
@@ -254,18 +254,26 @@ fun Modifier.meloGlass(
             },
             highlight = {
                 Highlight(
-                    width = 0.8.dp,
-                    blurRadius = 0.5.dp,
-                    style = HighlightStyle.Ambient(intensity = (if (dark) 0.26f else 0.18f) * haloScale),
+                    width = 1.2.dp,
+                    blurRadius = 0.65.dp,
+                    style = HighlightStyle.Ambient(
+                        intensity = (if (dark) 0.48f else 0.40f) * haloScale,
+                    ),
                 ).copy(alpha = (thickness().coerceIn(0f, 1.8f) * 0.85f).coerceAtMost(1f))
             },
             shadow = null,
             onDrawSurface = {
-                val base = if (dark) Color(0xFF14162A) else Color.White
-                drawRect(base.copy(alpha = wash.coerceIn(0f, 0.85f)))
-                // 浮动元素染色（FloatingElementsViewModel 等效）：主题色叠进玻璃
+                // 松果 wash：向中性色混合（浅→白/深→黑），alpha 原样
+                val base = if (dark) Color.Black else Color.White
+                drawRect(base.copy(alpha = wash.coerceIn(0f, 0.16f)))
+                // 表面密度（SongChromeReferenceMaterial onDrawSurface 原样）
+                if (role != GlassRole.Lens) {
+                    drawRect(
+                        if (dark) Color.White.copy(alpha = 0.010f)
+                        else Color.Black.copy(alpha = 0.035f),
+                    )
+                }
                 if (tint != null) drawRect(tint.copy(alpha = 0.22f))
-                if (dark) drawRect(Color.Black.copy(alpha = GlassTokens.darkOverlayAlpha * 0.5f))
             },
         )
 }

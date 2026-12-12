@@ -254,6 +254,19 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         throw PlaybackPermissionException("当前账号无此曲目的播放权限")
     }
 
+    override suspend fun setPlaylistSaved(playlist: PlaylistSummary, save: Boolean): Boolean {
+        ready()
+        if (sessionStatus() != SessionStatus.LOGGED_IN) return false
+        val id = playlist.remoteId.toLongOrNull() ?: return false
+        val json = runCatching {
+            eapi.post(
+                if (save) "/api/playlist/subscribe" else "/api/playlist/unsubscribe",
+                JSONObject().put("id", id),
+            )
+        }.getOrNull() ?: return false
+        return json.optInt("code", -1) == 200
+    }
+
     override suspend fun lyrics(track: Track): Lyrics {
         ready()
         // 松果同款：lyric/v1 公开版为主（含逐字 yrc），旧版 lv=-1 兜底

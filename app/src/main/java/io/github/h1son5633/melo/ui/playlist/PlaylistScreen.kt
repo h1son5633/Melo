@@ -112,11 +112,14 @@ fun PlaylistScreen(
     val tracks by viewModel.playlistTracks.collectAsState()
     val playlistLoading by viewModel.playlistLoading.collectAsState()
     val playlistError by viewModel.playlistError.collectAsState()
+    val savedPlaylists by viewModel.savedPlaylists.collectAsState()
+    val playlistSaved = savedPlaylists.any {
+        it.sourceId == playlist.sourceId && it.remoteId == playlist.remoteId
+    }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
-    var savedAll by remember(playlist.remoteId) { mutableStateOf(false) }
     var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
 
     // 封面取色
@@ -183,12 +186,8 @@ fun PlaylistScreen(
         }
     }
 
-    fun saveAll() {
-        tracks.forEach { track ->
-            if (!viewModel.isFavorite(track)) viewModel.toggleFavorite(track)
-        }
-        savedAll = true
-    }
+    // 收藏歌单本身（网易云账号订阅 + 本地资料库），不是批量收藏曲目
+    fun toggleSavePlaylist() = viewModel.toggleSavedPlaylist(playlist)
 
     // 整页统一主题色（苹果 extend_color_background）：按钮行/描述/列表同底色，不许横带断层
     Box(
@@ -334,12 +333,12 @@ fun PlaylistScreen(
                         tint = bgColor,
                         haloScale = 0f,
                         pressScale = 0.08f,
-                        onClick = { saveAll() },
+                        onClick = { toggleSavePlaylist() },
                     ) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(
-                                if (savedAll) MeloIcons.Check else MeloIcons.Plus,
-                                "收藏全部", tint = ink, modifier = Modifier.size(24.dp),
+                                if (playlistSaved) MeloIcons.Check else MeloIcons.Plus,
+                                if (playlistSaved) "取消收藏歌单" else "收藏歌单", tint = ink, modifier = Modifier.size(24.dp),
                             )
                         }
                     }
@@ -597,9 +596,12 @@ fun PlaylistScreen(
                                         showMenu = false
                                         if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
                                     }
-                                    MenuRow("收藏全部", ink) {
+                                    MenuRow(
+                                        if (playlistSaved) "取消收藏歌单" else "收藏歌单",
+                                        ink,
+                                    ) {
                                         showMenu = false
-                                        saveAll()
+                                        toggleSavePlaylist()
                                     }
                                     MenuRow("分享歌单", ink) {
                                         showMenu = false

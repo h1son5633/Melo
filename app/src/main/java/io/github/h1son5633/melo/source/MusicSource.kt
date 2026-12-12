@@ -40,6 +40,9 @@ interface MusicSource {
     suspend fun playlistTracks(playlistId: String): List<Track>
     suspend fun resolve(track: Track, quality: String): PlaybackAddress
     suspend fun lyrics(track: Track): Lyrics
+
+    /** 收藏/取消收藏歌单本身（平台账号侧）。不支持返回 false，调用方走本地收藏。 */
+    suspend fun setPlaylistSaved(playlist: PlaylistSummary, save: Boolean): Boolean = false
 }
 
 enum class SearchType { SONG, ALBUM, ARTIST }

@@ -40,6 +40,19 @@ data class FavoriteEntity(
     val addedAtEpochMs: Long,
 )
 
+@Entity(tableName = "saved_playlists")
+data class SavedPlaylistEntity(
+    @PrimaryKey val key: String,
+    val sourceId: String,
+    val remoteId: String,
+    val name: String,
+    val coverUrl: String?,
+    val trackCount: Int,
+    val creator: String,
+    val description: String,
+    val savedAtEpochMs: Long,
+)
+
 @Dao
 interface MeloDao {
     @Query("SELECT * FROM history ORDER BY playedAtEpochMs DESC LIMIT 100")
@@ -65,15 +78,36 @@ interface MeloDao {
 
     @Query("DELETE FROM favorites")
     suspend fun clearFavorites()
+
+    @Query("SELECT * FROM saved_playlists ORDER BY savedAtEpochMs DESC")
+    fun observeSavedPlaylists(): Flow<List<SavedPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavedPlaylist(entity: SavedPlaylistEntity)
+
+    @Query("DELETE FROM saved_playlists WHERE key = :key")
+    suspend fun removeSavedPlaylist(key: String)
 }
 
-@Database(entities = [HistoryEntity::class, FavoriteEntity::class], version = 2, exportSchema = false)
+@Database(entities = [HistoryEntity::class, FavoriteEntity::class, SavedPlaylistEntity::class], version = 3, exportSchema = false)
 abstract class MeloDatabase : RoomDatabase() {
     abstract fun dao(): MeloDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS saved_playlists (" +
+                        "key TEXT NOT NULL PRIMARY KEY, sourceId TEXT NOT NULL, " +
+                        "remoteId TEXT NOT NULL, name TEXT NOT NULL, coverUrl TEXT, " +
+                        "trackCount INTEGER NOT NULL, creator TEXT NOT NULL, " +
+                        "description TEXT NOT NULL, savedAtEpochMs INTEGER NOT NULL)",
+                )
+            }
         }
     }
 }

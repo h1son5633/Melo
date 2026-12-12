@@ -24,7 +24,7 @@ object AppModule {
     @Provides @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MeloDatabase =
         Room.databaseBuilder(context, MeloDatabase::class.java, "melo.db")
-            .addMigrations(MeloDatabase.MIGRATION_1_2)
+            .addMigrations(MeloDatabase.MIGRATION_1_2, MeloDatabase.MIGRATION_2_3)
             .build()
 
     @Provides @Singleton

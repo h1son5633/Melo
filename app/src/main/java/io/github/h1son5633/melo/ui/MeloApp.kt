@@ -222,6 +222,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             },
                             onAccountClick = { showAuth = true },
                             onSettingsClick = { showSettings = true },
+                            onSearchClick = { animateToPage(3) },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
@@ -240,6 +241,10 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onSettingsClick = { showSettings = true },
+                            onOpenPlaylist = { playlist ->
+                                openedPlaylist = playlist
+                                viewModel.openPlaylist(playlist)
+                            },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )

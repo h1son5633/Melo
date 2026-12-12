@@ -31,9 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.h1son5633.melo.data.model.PlaylistSummary
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
+import io.github.h1son5633.melo.ui.glass.GlassDialog
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
@@ -49,15 +51,18 @@ fun LibraryScreen(
     onPlay: (List<Track>, Int) -> Unit,
     modifier: Modifier = Modifier,
     onSettingsClick: (() -> Unit)? = null,
+    onOpenPlaylist: (PlaylistSummary) -> Unit = {},
     currentStableId: String? = null,
     isPlaying: Boolean = false,
 ) {
     val favorites by viewModel.favorites.collectAsState()
     val history by viewModel.history.collectAsState()
     val local by viewModel.localTracks.collectAsState()
+    val savedPlaylists by viewModel.savedPlaylists.collectAsState()
     var tab by remember { mutableStateOf(0) }
-    val tracks = when (tab) { 0 -> favorites; 1 -> history; else -> local }
-    val counts = listOf(favorites.size, history.size, local.size)
+    var confirmClear by remember { mutableStateOf(false) }
+    val tracks = when (tab) { 0 -> favorites; 1 -> history; 2 -> local; else -> emptyList() }
+    val counts = listOf(favorites.size, history.size, local.size, savedPlaylists.size)
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = statusBarTopPadding())) {
         Row(
@@ -81,7 +86,7 @@ fun LibraryScreen(
             }
         }
         GlassSegmented(
-            options = listOf("我喜欢", "最近播放", "本地音乐"),
+            options = listOf("我喜欢", "最近播放", "本地音乐", "收藏歌单"),
             selectedIndex = tab,
             onSelect = { tab = it; if (it == 2) viewModel.loadLocalTracks() },
             modifier = Modifier.fillMaxWidth().entrance(1, "library-segmented"),
@@ -92,10 +97,24 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "${counts[tab]} 首歌曲",
+                if (tab == 3) "${counts[tab]} 张歌单" else "${counts[tab]} 首歌曲",
                 color = secondaryGlassColor(), fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
             )
+            if (tab == 0 && favorites.isNotEmpty()) {
+                GlassSurface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    role = GlassRole.Card,
+                    onClick = { confirmClear = true },
+                ) {
+                    Text(
+                        "清空喜欢", color = onGlassColor(), fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.size(8.dp))
+            }
             if (tracks.isNotEmpty()) {
                 GlassSurface(
                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -127,8 +146,70 @@ fun LibraryScreen(
             label = "library-tab",
             modifier = Modifier.fillMaxSize(),
         ) { currentTab ->
-            val currentTracks = when (currentTab) { 0 -> favorites; 1 -> history; else -> local }
-            if (currentTracks.isEmpty()) {
+            val currentTracks = when (currentTab) {
+                0 -> favorites; 1 -> history; 2 -> local; else -> emptyList()
+            }
+            if (currentTab == 3 && savedPlaylists.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 196.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(
+                        savedPlaylists,
+                        key = { _, pl -> pl.sourceId + ":" + pl.remoteId },
+                        contentType = { _, _ -> "playlist" },
+                    ) { index, pl ->
+                        GlassSurface(
+                            modifier = Modifier.fillMaxWidth()
+                                .entrance(index, "lib-pl-" + pl.remoteId),
+                            role = GlassRole.Card,
+                            onClick = { onOpenPlaylist(pl) },
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    Modifier.size(52.dp)
+                                        .androidx.compose.foundation.background(
+                                            onGlassColor().copy(alpha = 0.08f),
+                                            androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        MeloIcons.Music, null,
+                                        tint = secondaryGlassColor(),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    if (pl.coverUrl != null) {
+                                        coil3.compose.AsyncImage(
+                                            pl.coverUrl, null,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.size(52.dp),
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        pl.name, color = onGlassColor(), fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        listOf(pl.creator, if (pl.trackCount > 0) pl.trackCount.toString() + " 首" else "")
+                                            .filter { it.isNotBlank() }.joinToString(" · "),
+                                        color = secondaryGlassColor(), fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (currentTracks.isEmpty() && currentTab != 3 || currentTab == 3 && savedPlaylists.isEmpty()) {
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                     role = GlassRole.Card,
@@ -142,6 +223,7 @@ fun LibraryScreen(
                             when (currentTab) {
                                 0 -> MeloIcons.Heart
                                 1 -> MeloIcons.List
+                                3 -> MeloIcons.Library
                                 else -> MeloIcons.Music
                             },
                             null,
@@ -152,6 +234,7 @@ fun LibraryScreen(
                             when (currentTab) {
                                 0 -> "还没有喜欢的歌曲"
                                 1 -> "还没有播放记录"
+                                3 -> "还没有收藏的歌单"
                                 else -> "没有扫描到本地音乐"
                             },
                             color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
@@ -160,6 +243,7 @@ fun LibraryScreen(
                             when (currentTab) {
                                 0 -> "在播放页点爱心，就会收进这里"
                                 1 -> "听过的歌会出现在这里"
+                                3 -> "在歌单页点 +，歌单本身会收进这里"
                                 else -> "需要音频权限，或设备里暂无音频文件"
                             },
                             color = secondaryGlassColor(), fontSize = 13.sp,
@@ -183,6 +267,49 @@ fun LibraryScreen(
                             isPlaying = isPlaying,
                             modifier = Modifier.entrance(index, "lib-$currentTab-${track.stableId}"),
                             onClick = { onPlay(currentTracks, index) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        GlassDialog(onDismiss = { confirmClear = false }) {
+            Column(
+                Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    "清空全部喜欢？", color = onGlassColor(), fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "将删除本地「我喜欢」里的 ${favorites.size} 首歌曲，此操作不可恢复。",
+                    color = secondaryGlassColor(), fontSize = 14.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassSurface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        role = GlassRole.Card,
+                        onClick = { confirmClear = false },
+                    ) {
+                        Text(
+                            "取消", color = onGlassColor(), fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp),
+                        )
+                    }
+                    GlassSurface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        role = GlassRole.Card,
+                        onClick = {
+                            confirmClear = false
+                            viewModel.clearFavorites()
+                        },
+                    ) {
+                        Text(
+                            "清空", color = androidx.compose.ui.graphics.Color(0xFFFF453A),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 11.dp),
                         )
                     }
                 }

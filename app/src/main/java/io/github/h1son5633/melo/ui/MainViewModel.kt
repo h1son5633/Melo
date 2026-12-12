@@ -115,6 +115,54 @@ class MainViewModel @Inject constructor(
         .map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val savedPlaylists: StateFlow<List<PlaylistSummary>> =
+        database.dao().observeSavedPlaylists()
+            .map { list ->
+                list.map {
+                    PlaylistSummary(
+                        sourceId = it.sourceId, remoteId = it.remoteId, name = it.name,
+                        coverUrl = it.coverUrl, trackCount = it.trackCount,
+                        creator = it.creator, description = it.description,
+                    )
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun isPlaylistSaved(playlist: PlaylistSummary): Boolean =
+        savedPlaylists.value.any {
+            it.sourceId == playlist.sourceId && it.remoteId == playlist.remoteId
+        }
+
+    /** 收藏歌单本身：网易云已登录走账号订阅接口；本地资料库同步留一份可打开。
+     *  绝不批量收藏曲目。 */
+    fun toggleSavedPlaylist(playlist: PlaylistSummary) {
+        viewModelScope.launch {
+            val save = !isPlaylistSaved(playlist)
+            runCatching { registry.get(playlist.sourceId).setPlaylistSaved(playlist, save) }
+            runCatching {
+                val dao = database.dao()
+                val key = playlist.sourceId + ":" + playlist.remoteId
+                if (save) {
+                    dao.upsertSavedPlaylist(
+                        io.github.h1son5633.melo.data.local.SavedPlaylistEntity(
+                            key = key, sourceId = playlist.sourceId,
+                            remoteId = playlist.remoteId, name = playlist.name,
+                            coverUrl = playlist.coverUrl, trackCount = playlist.trackCount,
+                            creator = playlist.creator, description = playlist.description,
+                            savedAtEpochMs = System.currentTimeMillis(),
+                        ),
+                    )
+                } else {
+                    dao.removeSavedPlaylist(key)
+                }
+            }
+        }
+    }
+
+    fun clearFavorites() {
+        viewModelScope.launch { runCatching { database.dao().clearFavorites() } }
+    }
+
     private var qrJob: Job? = null
 
     init {

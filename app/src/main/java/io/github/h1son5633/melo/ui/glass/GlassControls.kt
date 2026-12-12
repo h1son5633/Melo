@@ -117,8 +117,10 @@ fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: 
 }
 
 /**
- * 玻璃滑块：拖动时轨道变粗、圆钮放大（规格 §4.3），松手弹簧回落。
- * 拖动期间以本地 fraction 为准，外部 value 回写不打断手势。
+ * 进度/滑块（松果 AppleMusicProgressBar 移植）：相对抓取偏移——按下不跳到
+ * 手指位置，只按拖动增量走；轨道 5dp→8.5dp 微增；把手 40×24dp 玻璃液滴
+ * 透镜，按下 spring(damping 0.62, stiffness 440) 浮起，速度拉伸上限 0.24、
+ * 边缘挤压+震动；拖动只改预览值，松手才 onValueChangeFinished 提交。
  */
 @Composable
 fun GlassSlider(
@@ -129,47 +131,58 @@ fun GlassSlider(
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val env = LocalGlass.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var stretch by remember { mutableFloatStateOf(0f) }
+    var atEdge by remember { mutableStateOf(false) }
     val externalFraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val fraction = if (dragging) dragFraction else externalFraction
     val trackHeight by animateDpAsState(
-        targetValue = if (dragging) 12.dp else 6.dp,
-        animationSpec = if (env.reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 500f),
+        targetValue = if (dragging) 8.5.dp else 5.dp,
+        animationSpec = if (env.reduceMotion) snap()
+        else spring(dampingRatio = 0.62f, stiffness = 440f),
         label = "slider-track",
     )
-    val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.35f else 1f,
-        animationSpec = if (env.reduceMotion) snap() else GlassTokens.pressSpring(),
-        label = "slider-thumb",
+    val lift by animateFloatAsState(
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = if (env.reduceMotion) snap()
+        else spring(dampingRatio = 0.62f, stiffness = 440f),
+        label = "slider-lift",
     )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(32.dp)
             .pointerInput(valueRange) {
-                detectTapGestures { offset ->
-                    dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                    onValueChange(valueRange.start + dragFraction * span)
-                    onValueChangeFinished?.invoke()
-                }
-            }
-            .pointerInput(valueRange) {
                 detectHorizontalDragGestures(
-                    onDragStart = { offset ->
+                    onDragStart = {
+                        // 相对抓取：从当前进度起算，不跳到手指位置
                         dragging = true
-                        dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                        onValueChange(valueRange.start + dragFraction * span)
+                        dragFraction = externalFraction
+                        atEdge = dragFraction <= 0f || dragFraction >= 1f
                     },
                     onDragEnd = {
                         dragging = false
+                        stretch = 0f
                         onValueChangeFinished?.invoke()
                     },
-                    onDragCancel = { dragging = false },
-                    onHorizontalDrag = { change, _ ->
+                    onDragCancel = { dragging = false; stretch = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val delta = dragAmount / size.width
+                        val next = (dragFraction + delta).coerceIn(0f, 1f)
+                        // 速度拉伸（上限 0.24）+ 边缘挤压
+                        stretch = (delta * 6f).coerceIn(-0.24f, 0.24f)
+                        val edge = next <= 0f || next >= 1f
+                        if (edge && !atEdge) {
+                            haptics.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                            )
+                        }
+                        atEdge = edge
+                        dragFraction = next
                         onValueChange(valueRange.start + dragFraction * span)
                     },
                 )
@@ -184,17 +197,22 @@ fun GlassSlider(
             modifier = Modifier.fillMaxWidth(fraction).height(trackHeight).clip(CircleShape)
                 .background(onGlassColor().copy(alpha = 0.88f)),
         )
+        // 40×24dp 玻璃液滴把手：按下浮起 + 速度拉伸，静止时收成小点
         Box(modifier = Modifier.fillMaxWidth(fraction), contentAlignment = Alignment.CenterEnd) {
-            Box(
-                Modifier.size(18.dp)
+            GlassSurface(
+                modifier = Modifier
+                    .offset(x = 20.dp)
+                    .size(width = 40.dp, height = 24.dp)
                     .graphicsLayer {
-                        scaleX = thumbScale
-                        scaleY = thumbScale
-                    }
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape),
-            )
+                        val s = 0.45f + 0.55f * lift
+                        scaleX = s * (1f + stretch)
+                        scaleY = s * (1f - kotlin.math.abs(stretch) * 0.35f)
+                        alpha = 0.35f + 0.65f * lift
+                    },
+                shape = CircleShape,
+                role = GlassRole.Lens,
+                haloScale = 0.35f,
+            ) {}
         }
     }
 }
