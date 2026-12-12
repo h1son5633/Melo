@@ -103,7 +103,7 @@ object GlassTokens {
     fun motionSpring() = spring<Float>(dampingRatio = 0.86f, stiffness = 320f)
 }
 
-enum class GlassRole { Shell, Lens, Popover, Card }
+enum class GlassRole { Shell, Lens, Popover, Card, ContentCard }
 
 /**
  * 玻璃采样语义，与 [GlassRole]（光学配方）完全解耦——role 只决定 blur/bevel/
@@ -140,6 +140,10 @@ private fun recipe(role: GlassRole): GlassRecipe = when (role) {
     GlassRole.Lens -> GlassRecipe(0.45f, 7f, 5f, 0.005f, 0.012f)
     GlassRole.Popover -> GlassRecipe(8f, 12f, 18f, 0.07f, 0.08f)
     GlassRole.Card -> GlassRecipe(6f, 16f, 8f, 0.035f, 0.05f)
+    // 内容卡（松果 L1 CONTENT / UiLayerSpec ContentCardRadius 24）：光学同 Card
+    // （blur 6 / edge 16 / refraction 8），wash 加强到可见程度——背景本身已重模糊
+    // +明暗罩，壳 wash 量级在内容卡上根本看不出玻璃。无黑圈阴影。
+    GlassRole.ContentCard -> GlassRecipe(6f, 16f, 8f, 0.16f, 0.14f)
 }
 
 data class GlassEnvironment(
@@ -295,6 +299,25 @@ fun Modifier.meloGlass(
                     drawRect(
                         if (dark) Color.White.copy(alpha = 0.010f)
                         else Color.Black.copy(alpha = 0.035f),
+                    )
+                }
+                if (role == GlassRole.ContentCard) {
+                    // 顶部边缘高光渐变 + 顶边亮线：卡底/信息区玻璃感明确，封面图在内容层不糊
+                    drawRect(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (dark) 0.10f else 0.16f),
+                                Color.White.copy(alpha = 0f),
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.45f,
+                        ),
+                    )
+                    drawLine(
+                        Color.White.copy(alpha = if (dark) 0.28f else 0.45f),
+                        start = Offset(0f, 0.75f),
+                        end = Offset(size.width, 0.75f),
+                        strokeWidth = 1.5f,
                     )
                 }
                 if (tint != null) drawRect(tint.copy(alpha = 0.08f))

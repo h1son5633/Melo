@@ -73,8 +73,8 @@ fun TrackRow(
     GlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        role = GlassRole.Card,
-        fillAlpha = if (isCurrent) 1.25f else 0.72f,
+        role = GlassRole.ContentCard,
+        fillAlpha = if (isCurrent) 1.3f else 1f,
         backdropOverride = backdropOverride,
         pressScale = 0.018f,
         onClick = onClick,

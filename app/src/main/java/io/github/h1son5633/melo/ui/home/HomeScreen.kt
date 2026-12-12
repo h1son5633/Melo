@@ -107,7 +107,7 @@ fun HomeScreen(
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth().entrance(1, "home-needs-login"),
                     shape = RoundedCornerShape(28.dp),
-                    role = GlassRole.Card,
+                    role = GlassRole.ContentCard,
                 ) {
                     Column(
                         Modifier.padding(20.dp),
@@ -216,7 +216,7 @@ fun HomeScreen(
             item(key = "error", contentType = "error") {
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth().entrance(0, "home-error"),
-                    role = GlassRole.Card,
+                    role = GlassRole.ContentCard,
                 ) {
                     Column(
                         Modifier.padding(16.dp),
@@ -270,8 +270,8 @@ private fun DailyCard(
     GlassSurface(
         modifier = modifier.width(224.dp),
         shape = RoundedCornerShape(28.dp),
-        role = GlassRole.Card,
-        fillAlpha = if (isCurrent) 1.3f else 0.9f,
+        role = GlassRole.ContentCard,
+        fillAlpha = if (isCurrent) 1.35f else 1f,
         pressScale = 0.025f,
         onClick = onClick,
     ) {
@@ -326,29 +326,38 @@ private fun PlaylistCard(
     val request = remember(playlist.coverUrl) {
         playlist.coverUrl?.let { ImageRequest.Builder(context).data(it).crossfade(320).build() }
     }
-    Column(modifier = modifier.width(156.dp).clickable(onClick = onClick)) {
-        Box(
-            Modifier.size(156.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(24.dp))
-                .background(onGlassColor().copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (request != null) {
-                AsyncImage(request, null, contentScale = ContentScale.Crop, modifier = Modifier.size(156.dp))
-            } else {
-                Icon(MeloIcons.Library, null, tint = onGlassColor().copy(alpha = 0.55f), modifier = Modifier.size(44.dp))
+    // 歌单卡此前是裸 Column 无玻璃；现同推荐卡：ContentCard 玻璃壳 +
+    // 封面内嵌不糊 + 信息区在玻璃上（松果 ContentCardRadius 24）
+    GlassSurface(
+        modifier = modifier.width(156.dp),
+        shape = RoundedCornerShape(24.dp),
+        role = GlassRole.ContentCard,
+        pressScale = 0.025f,
+        onClick = onClick,
+    ) {
+        Column(Modifier.padding(8.dp)) {
+            Box(
+                Modifier.size(140.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(18.dp))
+                    .background(onGlassColor().copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (request != null) {
+                    AsyncImage(request, null, contentScale = ContentScale.Crop, modifier = Modifier.size(140.dp))
+                } else {
+                    Icon(MeloIcons.Library, null, tint = onGlassColor().copy(alpha = 0.55f), modifier = Modifier.size(44.dp))
+                }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            playlist.name, color = onGlassColor(), fontSize = 14.sp,
-            fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        if (playlist.trackCount > 0) {
-            Text("${playlist.trackCount} 首", color = secondaryGlassColor(), fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                playlist.name, color = onGlassColor(), fontSize = 14.sp,
+                fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (playlist.trackCount > 0) {
+                Text("${playlist.trackCount} 首", color = secondaryGlassColor(), fontSize = 12.sp)
+            }
         }
     }
 }
-
 @Composable
 private fun HomeSkeleton() {
     val transition = rememberInfiniteTransition(label = "skeleton")
