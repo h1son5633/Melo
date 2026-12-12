@@ -305,7 +305,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     /** YRC 逐字格式 [行始,时长](字始,时长,0)字 转 LRC 行。 */
     private fun yrcToLrc(yrc: String): String =
         yrc.lines().mapNotNull { line ->
-            val head = Regex("^\\[(\\d+),\\d+]").find(line) ?: return@mapNotNull null
+            val head = Regex("""^\[(\d+),\d+]""").find(line) ?: return@mapNotNull null
             val t = head.groupValues[1].toLongOrNull() ?: return@mapNotNull null
             val text = line.substring(head.value.length)
                 .replace(Regex("""\(\d+,\d+,\d+\)"""), "")
