@@ -113,7 +113,7 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Box(
-                                    Modifier.size(52.dp).playlistMorphSource(pl).background(
+                                    Modifier.size(52.dp).playlistMorphSource(pl, 10f).background(
                                         onGlassColor().copy(alpha = 0.08f),
                                         RoundedCornerShape(10.dp),
                                     ),

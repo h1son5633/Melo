@@ -172,7 +172,7 @@ fun SearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
-                                Modifier.size(56.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(14.dp))
+                                Modifier.size(56.dp).playlistMorphSource(playlist, 14f).clip(RoundedCornerShape(14.dp))
                                     .background(onGlassColor().copy(alpha = 0.08f)),
                                 contentAlignment = Alignment.Center,
                             ) {

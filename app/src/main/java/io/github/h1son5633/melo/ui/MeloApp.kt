@@ -140,18 +140,34 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     // 松果 SongPlayerOrigin 等效：记录迷你播放器封面源位置，展开时封面飞行放大
     var miniArtworkBounds by remember { mutableStateOf<Rect?>(null) }
     var bigCoverBounds by remember { mutableStateOf<Rect?>(null) }
+    // morph 起止 bounds 在触发瞬间冻结：飞行中迷你条退场/大封面实测回填
+    // 都不再改源/目标，消除首帧与中途跳变
+    var morphSourceBounds by remember { mutableStateOf<Rect?>(null) }
+    var morphTargetBounds by remember { mutableStateOf<Rect?>(null) }
     var playerClosing by remember { mutableStateOf(false) }
     val playerMorph = remember { Animatable(0f) }
     LaunchedEffect(showPlayer) {
         if (showPlayer && !playerClosing) {
             playerMorph.snapTo(0f)
+            // 等大封面实测 bounds 回填再起飞，目标不用估算、飞行中不换目标
+            var waited = 0
+            while (bigCoverBounds == null && waited++ < 20) delay(16)
+            morphTargetBounds = bigCoverBounds
             playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
         }
+    }
+    fun openPlayer() {
+        morphSourceBounds = miniArtworkBounds
+        morphTargetBounds = null
+        bigCoverBounds = null
+        showPlayer = true
     }
     // 关闭反向 morph：大封面缩回迷你封面 bounds、背景控件随 morph 淡出，
     // 不是整页下滑。下拉/返回/关闭钮都走这里。
     fun closePlayer() {
         if (!showPlayer || playerClosing) return
+        morphTargetBounds = bigCoverBounds ?: morphTargetBounds
+        morphSourceBounds = morphSourceBounds ?: miniArtworkBounds
         playerClosing = true
         scope.launch {
             playerMorph.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 340f))
@@ -371,12 +387,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             val plCover = (openedPlaylist?.coverUrl ?: PlaylistMorphOrigin.coverUrl)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { url ->
-                    val https = url.replaceFirst("http://", "https://")
-                    if (https.contains("music.126.net") && !https.contains("param=")) {
-                        https + (if (https.contains("?")) "&" else "?") + "param=800y800"
-                    } else {
-                        https
-                    }
+                    // 与源卡同一 URL（缓存命中），不换 param 尺寸防飞行中重载闪跳
+                    url.replaceFirst("http://", "https://")
                 }
             if (openedPlaylist != null && plSrc != null && plCover != null &&
                 (playlistMorph.value < 0.99f || playlistClosing)
@@ -403,7 +415,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 width = with(density) { wPx.toDp() },
                                 height = with(density) { hPx.toDp() },
                             )
-                            .clip(RoundedCornerShape(lerp(24f, 0f, p).dp)),
+                            .clip(RoundedCornerShape(lerp(PlaylistMorphOrigin.originRadiusDp, 0f, p).dp)),
                     )
                 }
             }
@@ -413,7 +425,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 // 关闭 morph 期间迷你播放器先淡入到最终位置，封面缩回落到它上面
                 visible = !showPlayer || playerClosing,
                 enter = fadeIn(tween(260)),
-                exit = slideOutVertically(tween(280)) { it } + fadeOut(tween(200)),
+                // 只淡出不下滑：源封面位置不动，飞行层首帧与迷你封面严丝合缝
+                exit = fadeOut(tween(200)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 Column(
@@ -433,7 +446,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         onTogglePlay = { player.togglePlay() },
                         onNext = { player.next() },
                         onPrevious = { player.previous() },
-                        onOpen = { showPlayer = true },
+                        onOpen = { openPlayer() },
                         onArtworkBounds = { miniArtworkBounds = it },
                     )
                     BottomNavigationCapsule(
@@ -479,7 +492,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             }
 
             // 飞行封面层：源 bounds → 播放页大封面位置/尺寸/圆角插值
-            val morphSrc = miniArtworkBounds?.takeIf {
+            val morphSrc = (morphSourceBounds ?: miniArtworkBounds)?.takeIf {
                 it.width > 1f && it.height > 1f && it.left.isFinite() && it.top.isFinite()
             }
             val morphArtwork = playerState.current?.artworkUrl
@@ -488,13 +501,17 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     val density = LocalDensity.current
                     val p = playerMorph.value.coerceIn(0f, 1f)
                     // 大封面真实 bounds（NowPlaying 回报）优先，估算兜底
-                    val big = bigCoverBounds?.takeIf {
+                    val big = (morphTargetBounds ?: bigCoverBounds)?.takeIf {
                         it.width > 1f && it.height > 1f && it.left.isFinite() && it.top.isFinite()
                     }
-                    val targetSizePx = big?.width ?: with(density) { (maxWidth - 40.dp).toPx() }
-                    val targetX = big?.left ?: with(density) { 20.dp.toPx() }
-                    val targetY = big?.top ?: ((with(density) { maxHeight.toPx() } - targetSizePx) / 2f -
-                        with(density) { 70.dp.toPx() })
+                    // 暂停时大封面 scale 0.88，飞行目标按缩放后 bounds 落位，末帧不跳
+                    val coverScale = if (playerState.isPlaying) 1f else 0.88f
+                    val rawTargetSize = big?.width ?: with(density) { (maxWidth - 40.dp).toPx() }
+                    val targetSizePx = rawTargetSize * coverScale
+                    val targetX = (big?.left ?: with(density) { 20.dp.toPx() }) +
+                        rawTargetSize * (1f - coverScale) / 2f
+                    val targetY = (big?.top ?: ((with(density) { maxHeight.toPx() } - rawTargetSize) / 2f -
+                        with(density) { 70.dp.toPx() })) + rawTargetSize * (1f - coverScale) / 2f
                     val sizePx = lerp(morphSrc.width, targetSizePx, p)
                     val xPx = lerp(morphSrc.left, targetX, p)
                     val yPx = lerp(morphSrc.top, targetY, p)

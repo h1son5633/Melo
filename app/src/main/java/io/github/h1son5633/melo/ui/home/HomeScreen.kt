@@ -337,7 +337,7 @@ private fun PlaylistCard(
     ) {
         Column(Modifier.padding(8.dp)) {
             Box(
-                Modifier.size(140.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(18.dp))
+                Modifier.size(140.dp).playlistMorphSource(playlist, 18f).clip(RoundedCornerShape(18.dp))
                     .background(onGlassColor().copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {

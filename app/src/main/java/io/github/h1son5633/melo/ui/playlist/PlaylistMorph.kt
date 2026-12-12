@@ -13,21 +13,26 @@ import io.github.h1son5633.melo.data.model.PlaylistSummary
  */
 object PlaylistMorphOrigin {
     private val boundsByKey = mutableMapOf<String, Rect>()
+    private val radiusByKey = mutableMapOf<String, Float>()
     var origin: Rect? = null
+        private set
+    var originRadiusDp: Float = 24f
         private set
     var coverUrl: String? = null
         private set
 
-    fun record(playlist: PlaylistSummary, bounds: Rect) {
+    fun record(playlist: PlaylistSummary, bounds: Rect, radiusDp: Float = 24f) {
         if (!bounds.isValid()) return
-        if (boundsByKey.size > 200) boundsByKey.clear()
+        if (boundsByKey.size > 200) { boundsByKey.clear(); radiusByKey.clear() }
         boundsByKey[playlist.sourceId + ":" + playlist.remoteId] = bounds
+        radiusByKey[playlist.sourceId + ":" + playlist.remoteId] = radiusDp
     }
 
     fun capture(playlist: PlaylistSummary) {
         // bounds 无效/缺失时跳过 morph 直接打开，绝不让飞行层用坏坐标布局
         origin = boundsByKey[playlist.sourceId + ":" + playlist.remoteId]
             ?.takeIf { it.isValid() }
+        originRadiusDp = radiusByKey[playlist.sourceId + ":" + playlist.remoteId] ?: 24f
         coverUrl = playlist.coverUrl?.takeIf { it.isNotBlank() }
     }
 
@@ -38,5 +43,5 @@ object PlaylistMorphOrigin {
 }
 
 /** 挂在歌单卡封面容器上，持续记录其根坐标 bounds。 */
-fun Modifier.playlistMorphSource(playlist: PlaylistSummary): Modifier =
-    this.onGloballyPositioned { PlaylistMorphOrigin.record(playlist, it.boundsInRoot()) }
+fun Modifier.playlistMorphSource(playlist: PlaylistSummary, radiusDp: Float = 24f): Modifier =
+    this.onGloballyPositioned { PlaylistMorphOrigin.record(playlist, it.boundsInRoot(), radiusDp) }
