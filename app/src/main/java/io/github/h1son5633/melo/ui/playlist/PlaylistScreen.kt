@@ -1,0 +1,496 @@
+package io.github.h1son5633.melo.ui.playlist
+
+import android.content.Intent
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.palette.graphics.Palette
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import io.github.h1son5633.melo.data.model.PlaylistSummary
+import io.github.h1son5633.melo.data.model.Track
+import io.github.h1son5633.melo.ui.MainViewModel
+import io.github.h1son5633.melo.ui.components.PlayingBars
+import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSurface
+import io.github.h1son5633.melo.ui.glass.MeloIcons
+import io.github.h1son5633.melo.ui.glass.entrance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 歌单/专辑详情页（照 Apple Music 截图结构）：
+ * 封面取色沉浸式全屏背景、文字随明暗反色；顶部玻璃圆按钮（返回/分享/更多）；
+ * 全幅大图头部渐变融进背景色，标题居中；随机圆钮 + 大胶囊播放 + 收藏圆钮；
+ * 简介后曲目列表（小封面 + 排名 + 歌名/歌手 + ⋯ + 细分隔线）；
+ * 滚动时大图视差渐隐、标题收进顶栏。
+ */
+@Composable
+fun PlaylistScreen(
+    viewModel: MainViewModel,
+    playlist: PlaylistSummary,
+    onBack: () -> Unit,
+    onPlay: (List<Track>, Int) -> Unit,
+    modifier: Modifier = Modifier,
+    currentStableId: String? = null,
+    isPlaying: Boolean = false,
+) {
+    val tracks by viewModel.playlistTracks.collectAsState()
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    var showMenu by remember { mutableStateOf(false) }
+    var savedAll by remember(playlist.remoteId) { mutableStateOf(false) }
+
+    // 封面取色
+    var dominant by remember(playlist.coverUrl) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(playlist.coverUrl) {
+        val url = playlist.coverUrl ?: return@LaunchedEffect
+        val bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val loader = ImageLoader(context)
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .size(256, 256)
+                    .build()
+                val result = loader.execute(request) as? SuccessResult
+                (result?.image as? BitmapDrawable)?.bitmap
+            }.getOrNull()
+        }
+        if (bitmap != null) {
+            val palette = withContext(Dispatchers.Default) {
+                runCatching { Palette.from(bitmap).generate() }.getOrNull()
+            }
+            val swatch = palette?.vibrantSwatch ?: palette?.dominantSwatch
+            if (swatch != null) dominant = Color(swatch.rgb)
+        }
+    }
+
+    val fallback = Color(0xFF2A2A4A)
+    val bgColor by animateColorAsState(
+        targetValue = dominant ?: fallback,
+        animationSpec = tween(600),
+        label = "playlist-bg",
+    )
+    val darkBg = bgColor.luminance() < 0.42f
+    val ink = if (darkBg) Color.White else Color(0xFF14141F)
+    val inkSecondary = ink.copy(alpha = 0.72f)
+    val playButtonBg = if (darkBg) Color.White else Color.Black
+    val playButtonInk = if (darkBg) bgColor else Color.White
+
+    val scrollOffset by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset.toFloat()
+            } else {
+                600f
+            }
+        }
+    }
+    val headerProgress = (scrollOffset / 420f).coerceIn(0f, 1f)
+    val topBarTitleAlpha by animateFloatAsState(
+        targetValue = if (headerProgress > 0.72f) 1f else 0f,
+        animationSpec = tween(240),
+        label = "playlist-topbar-title",
+    )
+
+    fun sharePlaylist() {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Melo 歌单：${playlist.name}")
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "分享歌单"))
+        }
+    }
+
+    fun saveAll() {
+        tracks.forEach { track ->
+            if (!viewModel.isFavorite(track)) viewModel.toggleFavorite(track)
+        }
+        savedAll = true
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                listOf(bgColor, bgColor.copy(alpha = 0.92f), darken(bgColor, 0.72f)),
+            ),
+        ),
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 196.dp),
+        ) {
+            item(key = "hero", contentType = "hero") {
+                Box(
+                    Modifier.fillMaxWidth().height(470.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    // 全幅大图，视差 + 渐隐
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            translationY = scrollOffset * 0.38f
+                            alpha = 1f - headerProgress * 0.55f
+                            val s = 1f + headerProgress * 0.06f
+                            scaleX = s
+                            scaleY = s
+                        },
+                    ) {
+                        if (playlist.coverUrl != null) {
+                            AsyncImage(
+                                model = remember(playlist.coverUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(playlist.coverUrl)
+                                        .crossfade(420)
+                                        .build()
+                                },
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        bgColor.copy(alpha = 0.25f),
+                                        bgColor,
+                                    ),
+                                    startY = 320f,
+                                ),
+                            ),
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp)
+                            .graphicsLayer {
+                                alpha = 1f - headerProgress * 1.15f
+                                translationY = -scrollOffset * 0.18f
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            playlist.name,
+                            color = ink, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center, lineHeight = 34.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            playlist.creator.ifBlank { "Melo 精选" },
+                            color = ink, fontSize = 19.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 5.dp),
+                        )
+                        Text(
+                            listOf(
+                                if (playlist.trackCount > 0) "${playlist.trackCount} 首歌曲" else null,
+                                if (tracks.isNotEmpty()) "已加载 ${tracks.size} 首" else null,
+                            ).filterNotNull().joinToString(" · "),
+                            color = inkSecondary, fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            item(key = "actions", contentType = "actions") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp)
+                        .entrance(0, "playlist-actions"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    GlassSurface(
+                        modifier = Modifier.size(56.dp),
+                        shape = CircleShape,
+                        role = GlassRole.Shell,
+                        pressScale = 0.08f,
+                        onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
+                    ) {
+                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                            Icon(MeloIcons.Shuffle, "随机播放", tint = ink, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.weight(1f).height(56.dp)
+                            .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f))
+                            .clip(CircleShape)
+                            .background(playButtonBg)
+                            .clickable { if (tracks.isNotEmpty()) onPlay(tracks, 0) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(MeloIcons.Play, null, tint = playButtonInk, modifier = Modifier.size(20.dp))
+                            Text(
+                                "播放", color = playButtonInk, fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    GlassSurface(
+                        modifier = Modifier.size(56.dp),
+                        shape = CircleShape,
+                        role = GlassRole.Shell,
+                        pressScale = 0.08f,
+                        onClick = { saveAll() },
+                    ) {
+                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (savedAll) MeloIcons.Check else MeloIcons.Plus,
+                                "收藏全部", tint = ink, modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "description", contentType = "description") {
+                Text(
+                    buildString {
+                        append(playlist.name)
+                        if (playlist.creator.isNotBlank()) append(" · ${playlist.creator}")
+                        append("。在 Melo 里播放、随机或收藏整张歌单。")
+                    },
+                    color = inkSecondary, fontSize = 15.sp, lineHeight = 21.sp,
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 12.dp)
+                        .entrance(1, "playlist-desc"),
+                )
+            }
+
+            if (tracks.isEmpty()) {
+                item(key = "loading", contentType = "loading") {
+                    Text(
+                        "正在加载歌单…", color = inkSecondary, fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 18.dp),
+                    )
+                }
+            }
+
+            itemsIndexed(
+                tracks,
+                key = { _, track -> track.stableId },
+                contentType = { _, _ -> "track" },
+            ) { index, track ->
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onPlay(tracks, index) }
+                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    ) {
+                        Box(
+                            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+                                .background(ink.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (track.artworkUrl != null) {
+                                AsyncImage(
+                                    track.artworkUrl, null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp),
+                                )
+                            } else {
+                                Icon(MeloIcons.Music, null, tint = inkSecondary, modifier = Modifier.size(20.dp))
+                            }
+                            if (track.stableId == currentStableId) {
+                                Box(
+                                    Modifier.size(48.dp).background(Color.Black.copy(alpha = 0.30f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    PlayingBars(isPlaying = isPlaying)
+                                }
+                            }
+                        }
+                        Text(
+                            "${index + 1}",
+                            color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.size(width = 26.dp, height = 24.dp),
+                            textAlign = TextAlign.Center,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                track.title, color = ink, fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                track.artists, color = inkSecondary, fontSize = 13.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier.size(38.dp).clip(CircleShape)
+                                .clickable { viewModel.toggleFavorite(track) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                MeloIcons.MoreVertical, "更多",
+                                tint = inkSecondary, modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(0.7.dp)
+                            .background(ink.copy(alpha = 0.16f)),
+                    )
+                }
+            }
+        }
+
+        // 顶部玻璃圆按钮 + 收进顶栏的标题
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TopCircleButton(MeloIcons.Back, "返回", ink, onBack)
+            Text(
+                playlist.name,
+                color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                    .graphicsLayer { alpha = topBarTitleAlpha },
+            )
+            TopCircleButton(MeloIcons.Share, "分享", ink) { sharePlaylist() }
+            Spacer(Modifier.size(10.dp))
+            Box {
+                TopCircleButton(MeloIcons.MoreVertical, "更多", ink) { showMenu = !showMenu }
+                AnimatedVisibility(
+                    visible = showMenu,
+                    enter = fadeIn(tween(200)) + scaleIn(
+                        spring(dampingRatio = 0.8f, stiffness = 380f),
+                        initialScale = 0.85f,
+                    ),
+                    exit = fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 0.9f),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 54.dp),
+                ) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        role = GlassRole.Popover,
+                    ) {
+                        Column(Modifier.padding(8.dp)) {
+                            MenuRow("播放全部", ink) {
+                                showMenu = false
+                                if (tracks.isNotEmpty()) onPlay(tracks, 0)
+                            }
+                            MenuRow("随机播放", ink) {
+                                showMenu = false
+                                if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
+                            }
+                            MenuRow("收藏全部", ink) {
+                                showMenu = false
+                                saveAll()
+                            }
+                            MenuRow("分享歌单", ink) {
+                                showMenu = false
+                                sharePlaylist()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    GlassSurface(
+        modifier = Modifier.size(46.dp),
+        shape = CircleShape,
+        role = GlassRole.Shell,
+        pressScale = 0.09f,
+        onClick = onClick,
+    ) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, description, tint = tint, modifier = Modifier.size(21.dp))
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(label: String, ink: Color, onClick: () -> Unit) {
+    Text(
+        label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+    )
+}
+
+private fun darken(color: Color, factor: Float): Color = Color(
+    red = color.red * factor,
+    green = color.green * factor,
+    blue = color.blue * factor,
+    alpha = color.alpha,
+)
+

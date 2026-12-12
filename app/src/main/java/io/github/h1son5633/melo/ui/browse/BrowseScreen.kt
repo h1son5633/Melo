@@ -97,7 +97,7 @@ fun BrowseScreen(
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "浏览", color = onGlassColor(), fontSize = 34.sp,
+                        "发现", color = onGlassColor(), fontSize = 34.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                     )
                 }

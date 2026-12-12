@@ -91,7 +91,7 @@ fun HomeScreen(
                         color = secondaryGlassColor(), fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "现在就听", color = onGlassColor(), fontSize = 34.sp,
+                        "主页", color = onGlassColor(), fontSize = 34.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                     )
                 }

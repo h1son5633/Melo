@@ -84,6 +84,7 @@ import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 import io.github.h1son5633.melo.ui.browse.BrowseScreen
 import io.github.h1son5633.melo.ui.home.HomeScreen
 import io.github.h1son5633.melo.ui.library.LibraryScreen
+import io.github.h1son5633.melo.ui.playlist.PlaylistScreen
 import io.github.h1son5633.melo.ui.player.NowPlayingScreen
 import io.github.h1son5633.melo.ui.search.SearchScreen
 import io.github.h1son5633.melo.ui.settings.SettingsScreen
@@ -163,8 +164,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             val tabs = remember {
                 // Apple Music 五 tab 去掉广播：现在就听 / 浏览 / 资料库 / 搜索
                 listOf(
-                    NavTab("现在就听", MeloIcons.ListenNow),
-                    NavTab("浏览", MeloIcons.Browse),
+                    NavTab("主页", MeloIcons.Home),
+                    NavTab("发现", MeloIcons.Browse),
                     NavTab("资料库", MeloIcons.Library),
                     NavTab("搜索", MeloIcons.Search),
                 )
@@ -286,7 +287,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     val playlist = openedPlaylist
                     if (playlist != null) {
                         Box(Modifier.fillMaxSize()) {
-                            MeloBackgroundArt()
                             PlaylistScreen(
                                 viewModel = viewModel,
                                 playlist = playlist,
@@ -444,124 +444,3 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     }
 }
 
-@Composable
-private fun PlaylistScreen(
-    viewModel: MainViewModel,
-    playlist: PlaylistSummary,
-    onBack: () -> Unit,
-    onPlay: (List<Track>, Int) -> Unit,
-    currentStableId: String? = null,
-    isPlaying: Boolean = false,
-) {
-    val tracks by viewModel.playlistTracks.collectAsState()
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 196.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(key = "back", contentType = "back") {
-            GlassIconButton(
-                MeloIcons.ChevronDown, "返回", onClick = onBack, size = 42.dp,
-                modifier = Modifier.entrance(0, "playlist-back"),
-            )
-        }
-        item(key = "header", contentType = "header") {
-            Column(
-                Modifier.fillMaxWidth().entrance(1, "playlist-header"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.size(196.dp).clip(RoundedCornerShape(28.dp))
-                        .background(onGlassColor().copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (playlist.coverUrl != null) {
-                        AsyncImage(
-                            playlist.coverUrl, null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(196.dp),
-                        )
-                    } else {
-                        Icon(MeloIcons.Library, null, tint = secondaryGlassColor(), modifier = Modifier.size(56.dp))
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    playlist.name, color = onGlassColor(), fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    listOf(
-                        playlist.creator.takeIf { it.isNotBlank() },
-                        if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
-                        if (tracks.isNotEmpty()) "已加载 ${tracks.size} 首" else null,
-                    ).filterNotNull().joinToString(" · "),
-                    color = secondaryGlassColor(), fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GlassSurface(
-                        shape = CircleShape, role = GlassRole.Card, fillAlpha = 1.35f,
-                        onClick = { if (tracks.isNotEmpty()) onPlay(tracks, 0) },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Icon(MeloIcons.Play, null, tint = onGlassColor(), modifier = Modifier.size(17.dp))
-                            Text(
-                                "播放全部", color = onGlassColor(), fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    GlassSurface(
-                        shape = CircleShape, role = GlassRole.Card,
-                        onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Icon(MeloIcons.Shuffle, null, tint = onGlassColor(), modifier = Modifier.size(17.dp))
-                            Text(
-                                "随机播放", color = onGlassColor(), fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (tracks.isEmpty()) {
-            item(key = "loading", contentType = "loading") {
-                GlassSurface(
-                    modifier = Modifier.fillMaxWidth().entrance(2, "playlist-loading"),
-                    role = GlassRole.Card,
-                ) {
-                    Text(
-                        "正在加载歌单…",
-                        color = secondaryGlassColor(), fontSize = 14.sp,
-                        modifier = Modifier.padding(20.dp),
-                    )
-                }
-            }
-        }
-        itemsIndexed(
-            tracks,
-            key = { _, track -> track.stableId },
-            contentType = { _, _ -> "track" },
-        ) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.stableId == currentStableId,
-                isPlaying = isPlaying,
-                modifier = Modifier.entrance(index, "playlist-${track.stableId}"),
-                onClick = { onPlay(tracks, index) },
-            )
-        }
-    }
-}
