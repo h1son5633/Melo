@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.h1son5633.melo.data.model.PlaylistSummary
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
@@ -68,78 +70,12 @@ fun LibraryScreen(
     val tracks = when (tab) { 0 -> favorites; 1 -> history; 2 -> local; else -> emptyList() }
     val counts = listOf(favorites.size, history.size, local.size, savedPlaylists.size)
 
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = statusBarTopPadding())) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).entrance(0, "library-header"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "你的收藏", color = secondaryGlassColor(), fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    "资料库", color = onGlassColor(), fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                )
-            }
-            if (onSettingsClick != null) {
-                io.github.h1son5633.melo.ui.glass.GlassIconButton(
-                    MeloIcons.Settings, "设置", onClick = onSettingsClick, size = 46.dp,
-                )
-            }
-        }
-        GlassSegmented(
-            options = listOf("我喜欢", "最近播放", "本地音乐", "收藏歌单"),
-            selectedIndex = tab,
-            onSelect = { tab = it; if (it == 2) viewModel.loadLocalTracks() },
-            modifier = Modifier.fillMaxWidth().entrance(1, "library-segmented"),
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.fillMaxWidth().entrance(2, "library-count"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (tab == 3) "${counts[tab]} 张歌单" else "${counts[tab]} 首歌曲",
-                color = secondaryGlassColor(), fontSize = 13.sp,
-                modifier = Modifier.weight(1f),
-            )
-            if (tab == 0 && favorites.isNotEmpty()) {
-                GlassSurface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    role = GlassRole.Card,
-                    onClick = { confirmClear = true },
-                ) {
-                    Text(
-                        "清空喜欢", color = onGlassColor(), fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                Spacer(Modifier.size(8.dp))
-            }
-            if (tracks.isNotEmpty()) {
-                GlassSurface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    role = GlassRole.Card,
-                    onClick = { onPlay(tracks.shuffled(), 0) },
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(MeloIcons.Shuffle, null, tint = onGlassColor(), modifier = Modifier.size(16.dp))
-                        Text(
-                            "随机播放", color = onGlassColor(), fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        }
-
+    // 浮层布局：内容全屏在下录制为 contentBackdrop，标题/页签/计数行
+    // 悬浮其上采该层真玻璃，内容滚动从玻璃下透出，不实色覆盖。
+    val contentBackdrop = rememberLayerBackdrop()
+    val headerTop = statusBarTopPadding() + 18.dp
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
@@ -155,8 +91,8 @@ fun LibraryScreen(
             }
             if (currentTab == 3 && savedPlaylists.isNotEmpty()) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 196.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = headerTop + 175.dp, bottom = 196.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(
@@ -214,7 +150,7 @@ fun LibraryScreen(
                 }
             } else if (currentTracks.isEmpty() && currentTab != 3 || currentTab == 3 && savedPlaylists.isEmpty()) {
                 GlassSurface(
-                    modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = headerTop + 199.dp),
                     role = GlassRole.Card,
                 ) {
                     Column(
@@ -255,8 +191,8 @@ fun LibraryScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 196.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = headerTop + 175.dp, bottom = 196.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(
@@ -274,6 +210,86 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+        }
+    Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .padding(horizontal = 16.dp).padding(top = headerTop),
+        ) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 14.dp).entrance(0, "library-header"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "你的收藏", color = secondaryGlassColor(), fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    "资料库", color = onGlassColor(), fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+                )
+            }
+            if (onSettingsClick != null) {
+                io.github.h1son5633.melo.ui.glass.GlassIconButton(
+                    MeloIcons.Settings, "设置", onClick = onSettingsClick, size = 46.dp, backdropOverride = contentBackdrop,
+                )
+            }
+        }
+        GlassSegmented(
+            options = listOf("我喜欢", "最近播放", "本地音乐", "收藏歌单"),
+            selectedIndex = tab,
+            onSelect = { tab = it; if (it == 2) viewModel.loadLocalTracks() },
+            backdropOverride = contentBackdrop,
+            modifier = Modifier.fillMaxWidth().entrance(1, "library-segmented"),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth().entrance(2, "library-count"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (tab == 3) "${counts[tab]} 张歌单" else "${counts[tab]} 首歌曲",
+                color = secondaryGlassColor(), fontSize = 13.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (tab == 0 && favorites.isNotEmpty()) {
+                GlassSurface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    role = GlassRole.Card,
+                    backdropOverride = contentBackdrop,
+                    onClick = { confirmClear = true },
+                ) {
+                    Text(
+                        "清空喜欢", color = onGlassColor(), fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.size(8.dp))
+            }
+            if (tracks.isNotEmpty()) {
+                GlassSurface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    role = GlassRole.Card,
+                    backdropOverride = contentBackdrop,
+                    onClick = { onPlay(tracks.shuffled(), 0) },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(MeloIcons.Shuffle, null, tint = onGlassColor(), modifier = Modifier.size(16.dp))
+                        Text(
+                            "随机播放", color = onGlassColor(), fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
         }
     }
     if (confirmClear) {

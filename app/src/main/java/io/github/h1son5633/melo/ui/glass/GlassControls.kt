@@ -249,9 +249,10 @@ fun GlassSegmented(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    backdropOverride: com.kyant.backdrop.Backdrop? = null,
 ) {
     val env = LocalGlass.current
-    GlassSurface(modifier = modifier.height(42.dp), shape = CircleShape, pressScale = 0.012f, haloScale = 0.7f) {
+    GlassSurface(modifier = modifier.height(42.dp), shape = CircleShape, pressScale = 0.012f, haloScale = 0.7f, backdropOverride = backdropOverride) {
         BoxWithConstraints(Modifier.padding(4.dp).fillMaxWidth().fillMaxHeight()) {
             val segmentWidth = maxWidth / options.size.coerceAtLeast(1)
             val pillOffset by animateDpAsState(
@@ -268,6 +269,7 @@ fun GlassSegmented(
                 shape = CircleShape,
                 role = GlassRole.Lens,
                 haloScale = 0.8f,
+                backdropOverride = backdropOverride,
             ) {}
             Row(Modifier.fillMaxWidth().fillMaxHeight()) {
                 options.forEachIndexed { index, label ->
@@ -305,6 +307,7 @@ fun GlassSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
+    backdropOverride: com.kyant.backdrop.Backdrop? = null,
 ) {
     val env = LocalGlass.current
     val interaction = remember { MutableInteractionSource() }
@@ -314,7 +317,7 @@ fun GlassSearchField(
         animationSpec = tween(220),
         label = "search-ring",
     )
-    GlassSurface(modifier = modifier.height(50.dp), shape = CircleShape, pressScale = 0.01f, haloScale = 0.7f) {
+    GlassSurface(modifier = modifier.height(50.dp), shape = CircleShape, pressScale = 0.01f, haloScale = 0.7f, backdropOverride = backdropOverride) {
         Row(
             modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
