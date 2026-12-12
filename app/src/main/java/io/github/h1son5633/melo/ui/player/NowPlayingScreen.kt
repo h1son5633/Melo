@@ -754,6 +754,8 @@ private fun QueueView(
                         isPlaying = isPlaying,
                         onClick = { onPlayIndex(index) },
                         onMore = { onRemove(index) },
+                        moreIcon = MeloIcons.Close,
+                        moreDescription = "从队列移除",
                     )
                 }
                 Column {

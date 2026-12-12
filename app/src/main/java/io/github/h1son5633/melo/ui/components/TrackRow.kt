@@ -56,6 +56,8 @@ fun TrackRow(
     track: Track,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
+    moreIcon: androidx.compose.ui.graphics.vector.ImageVector = MeloIcons.More,
+    moreDescription: String = "更多",
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
@@ -125,7 +127,7 @@ fun TrackRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        MeloIcons.More, contentDescription = "更多",
+                        moreIcon, contentDescription = moreDescription,
                         tint = onGlassColor().copy(alpha = 0.7f),
                         modifier = Modifier.size(22.dp),
                     )

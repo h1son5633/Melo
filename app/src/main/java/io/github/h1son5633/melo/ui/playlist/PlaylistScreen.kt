@@ -102,6 +102,8 @@ fun PlaylistScreen(
     playlist: PlaylistSummary,
     onBack: () -> Unit,
     onPlay: (List<Track>, Int) -> Unit,
+    onPlayNext: (Track) -> Unit = {},
+    onEnqueue: (Track) -> Unit = {},
     modifier: Modifier = Modifier,
     onThemeColor: (Color?) -> Unit = {},
     currentStableId: String? = null,
@@ -113,6 +115,7 @@ fun PlaylistScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
     var savedAll by remember(playlist.remoteId) { mutableStateOf(false) }
     var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
 
@@ -410,13 +413,18 @@ fun PlaylistScreen(
                                 .background(ink.copy(alpha = 0.10f)),
                             contentAlignment = Alignment.Center,
                         ) {
+                            Icon(MeloIcons.Music, null, tint = inkSecondary, modifier = Modifier.size(20.dp))
                             if (track.artworkUrl != null) {
                                 AsyncImage(
-                                    track.artworkUrl, null, contentScale = ContentScale.Crop,
+                                    // 网易云图片 CDN 缩略图参数，小图快载；失败露出占位图标
+                                    if (track.artworkUrl.contains("music.126.net")) {
+                                        track.artworkUrl + "?param=120y120"
+                                    } else {
+                                        track.artworkUrl
+                                    },
+                                    null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp),
                                 )
-                            } else {
-                                Icon(MeloIcons.Music, null, tint = inkSecondary, modifier = Modifier.size(20.dp))
                             }
                             if (track.stableId == currentStableId) {
                                 Box(
@@ -444,15 +452,72 @@ fun PlaylistScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Box(
-                            Modifier.size(38.dp).clip(CircleShape)
-                                .clickable { viewModel.toggleFavorite(track) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                MeloIcons.MoreVertical, "更多",
-                                tint = inkSecondary, modifier = Modifier.size(20.dp),
-                            )
+                        Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(38.dp).clip(CircleShape)
+                                    .clickable { menuTrack = track },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    MeloIcons.MoreVertical, "更多",
+                                    tint = inkSecondary, modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            // 真菜单：绝对定位锚定 ⋯ 下方，松果玻璃 Popover，页面不跑位
+                            if (menuTrack?.stableId == track.stableId) {
+                                Popup(
+                                    alignment = Alignment.TopEnd,
+                                    offset = IntOffset(
+                                        0,
+                                        with(androidx.compose.ui.platform.LocalDensity.current) {
+                                            42.dp.roundToPx()
+                                        },
+                                    ),
+                                    onDismissRequest = { menuTrack = null },
+                                    properties = PopupProperties(focusable = true),
+                                ) {
+                                    GlassSurface(
+                                        modifier = Modifier.width(208.dp),
+                                        shape = RoundedCornerShape(22.dp),
+                                        role = GlassRole.Popover,
+                                        tint = bgColor,
+                                        haloScale = 0.35f,
+                                    ) {
+                                        Column(Modifier.padding(8.dp)) {
+                                            MenuRow("下一首播放", ink) {
+                                                menuTrack = null
+                                                onPlayNext(track)
+                                            }
+                                            MenuRow("加入队列", ink) {
+                                                menuTrack = null
+                                                onEnqueue(track)
+                                            }
+                                            MenuRow(
+                                                if (viewModel.isFavorite(track)) "取消收藏" else "收藏",
+                                                ink,
+                                            ) {
+                                                menuTrack = null
+                                                viewModel.toggleFavorite(track)
+                                            }
+                                            MenuRow("分享歌曲", ink) {
+                                                menuTrack = null
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(
+                                                        Intent.EXTRA_TEXT,
+                                                        "Melo：${track.title} - ${track.artists}",
+                                                    )
+                                                }
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent.createChooser(intent, "分享歌曲"),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     Box(
@@ -476,9 +541,12 @@ fun PlaylistScreen(
             }
         }
 
-        // 顶部玻璃圆按钮 + 收进顶栏的标题
+        // 顶部玻璃圆按钮 + 收进顶栏的标题；滚动后顶栏垫整页实色，
+        // 播放胶囊从其下滚过不重叠成团（苹果 floating elements + extend color）
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
+            Modifier.fillMaxWidth()
+                .background(bgColor.copy(alpha = (headerProgress * 1.5f).coerceIn(0f, 1f)))
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

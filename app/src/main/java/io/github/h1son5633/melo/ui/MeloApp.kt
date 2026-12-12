@@ -304,6 +304,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 onBack = { openedPlaylist = null },
                                 onThemeColor = { playlistTheme = it },
                                 onPlay = { tracks, index -> player.playQueue(tracks, index) },
+                                onPlayNext = { player.playNext(it) },
+                                onEnqueue = { player.enqueue(it) },
                                 currentStableId = playerState.current?.stableId,
                                 isPlaying = playerState.isPlaying,
                             )

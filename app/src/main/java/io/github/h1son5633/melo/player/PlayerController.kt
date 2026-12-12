@@ -194,6 +194,28 @@ class PlayerController @Inject constructor(
 
     fun playSingle(track: Track) = playQueue(listOf(track), 0)
 
+    /** 下一首播放：插入当前曲之后（队列为空则直接播放）。 */
+    fun playNext(track: Track) {
+        val queue = _state.value.queue
+        if (queue.isEmpty()) { playSingle(track); return }
+        val insertAt = (_state.value.currentIndex + 1).coerceIn(0, queue.size)
+        player.addMediaItem(insertAt, mediaItem(track))
+        _state.value = _state.value.copy(
+            queue = queue.toMutableList().apply { add(insertAt, track) },
+            message = "已设为下一首播放",
+        )
+        persistQueue()
+    }
+
+    /** 加入队列末尾（队列为空则直接播放）。 */
+    fun enqueue(track: Track) {
+        val queue = _state.value.queue
+        if (queue.isEmpty()) { playSingle(track); return }
+        player.addMediaItem(mediaItem(track))
+        _state.value = _state.value.copy(queue = queue + track, message = "已加入队列")
+        persistQueue()
+    }
+
     fun togglePlay() {
         startService()
         if (player.isPlaying) {
