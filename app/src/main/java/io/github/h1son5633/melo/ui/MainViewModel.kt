@@ -253,7 +253,7 @@ class MainViewModel @Inject constructor(
     fun performSearch() {
         viewModelScope.launch {
             val query = _search.value.query.trim()
-            if (query.isBlank()) return
+            if (query.isBlank()) return@launch
             _search.value = _search.value.copy(loading = true)
             val type = when (_search.value.typeIndex) {
                 1 -> SearchType.ALBUM; 2 -> SearchType.ARTIST; else -> SearchType.SONG

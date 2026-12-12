@@ -440,7 +440,7 @@ fun NowPlayingScreen(
                         player.setMode(next)
                     }
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showQuality,
                     enter = fadeIn(tween(200)) + scaleIn(
                         spring(dampingRatio = 0.78f, stiffness = 380f),
