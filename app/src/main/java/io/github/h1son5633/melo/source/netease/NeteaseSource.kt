@@ -24,7 +24,7 @@ import org.json.JSONObject
 
 /**
  * 网易云音源。接口按松果已验证的那套对齐：扫码登录走 EAPI（type=3），
- * 播放地址走 player/url/v1 level 版，搜索走 search/get/web，
+ * 播放地址走 player/url/v1 level 版，搜索走 cloudsearch/pc（search/get/web 返回加密 result 不可解析，实测换），
  * 歌单详情 v6 + v3/song/detail 分批补全，歌词 lyric/v1。
  */
 class NeteaseSource(store: SessionStore) : MusicSource {
@@ -150,7 +150,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         ready()
         val typeCode = when (type) { SearchType.SONG -> 1; SearchType.ALBUM -> 10; SearchType.ARTIST -> 100 }
         val json = client.getJson(
-            "https://music.163.com/api/search/get/web?s=${Uri.encode(keyword)}&type=$typeCode&limit=40&offset=0",
+            "https://music.163.com/api/cloudsearch/pc?s=${Uri.encode(keyword)}&type=$typeCode&limit=40&offset=0",
         )
         val result = json.optJSONObject("result") ?: return emptyList()
         if (type != SearchType.SONG) {
@@ -175,7 +175,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     override suspend fun searchPlaylists(keyword: String): List<PlaylistSummary> {
         ready()
         val json = client.getJson(
-            "https://music.163.com/api/search/get/web?s=${Uri.encode(keyword)}&type=1000&limit=30&offset=0",
+            "https://music.163.com/api/cloudsearch/pc?s=${Uri.encode(keyword)}&type=1000&limit=30&offset=0",
         )
         return json.optJSONObject("result")?.optJSONArray("playlists").toPlaylists()
     }

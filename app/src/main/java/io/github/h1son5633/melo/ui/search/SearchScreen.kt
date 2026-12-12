@@ -178,7 +178,7 @@ fun SearchScreen(
                         MeloIcons.Search, null,
                         tint = secondaryGlassColor(), modifier = Modifier.size(34.dp),
                     )
-                    Text("没有找到结果", color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(search.error ?: "没有找到结果", color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         "换个关键词，或切换音源再试试",
                         color = secondaryGlassColor(), fontSize = 13.sp,

@@ -51,6 +51,7 @@ data class SearchUiState(
     val tracks: List<Track> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val history: List<String> = emptyList(),
+    val error: String? = null,
 )
 
 data class AuthUiState(
@@ -380,8 +381,15 @@ class MainViewModel @Inject constructor(
                 val newHistory = (listOf(query) + _search.value.history).distinct().take(12)
                 _search.value = result.copy(history = newHistory)
                 store.putPlain("search.history", org.json.JSONArray(newHistory).toString())
-            }.onFailure {
-                _search.value = _search.value.copy(loading = false)
+            }.onFailure { e ->
+                _search.value = _search.value.copy(
+                    loading = false,
+                    error = if (e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException) {
+                        "搜索超时，检查网络后重试"
+                    } else {
+                        "搜索失败，稍后重试"
+                    },
+                )
             }
         }
     }
