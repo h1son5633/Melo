@@ -290,7 +290,7 @@ fun PlaylistScreen(
                     GlassSurface(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
-                        role = GlassRole.Shell,
+                        role = GlassRole.Card,
                         pressScale = 0.08f,
                         onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
                     ) {
@@ -320,7 +320,7 @@ fun PlaylistScreen(
                     GlassSurface(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
-                        role = GlassRole.Shell,
+                        role = GlassRole.Card,
                         pressScale = 0.08f,
                         onClick = { saveAll() },
                     ) {
@@ -475,7 +475,7 @@ fun PlaylistScreen(
                 ) {
                     GlassSurface(
                         shape = RoundedCornerShape(22.dp),
-                        role = GlassRole.Popover,
+                        role = GlassRole.Card,
                     ) {
                         Column(Modifier.padding(8.dp)) {
                             MenuRow("播放全部", ink) {
@@ -513,7 +513,7 @@ private fun TopCircleButton(
     GlassSurface(
         modifier = Modifier.size(46.dp),
         shape = CircleShape,
-        role = GlassRole.Shell,
+        role = GlassRole.Card,
         tint = theme,
         pressScale = 0.09f,
         onClick = onClick,

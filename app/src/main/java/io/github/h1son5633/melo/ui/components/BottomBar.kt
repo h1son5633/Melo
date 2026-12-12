@@ -401,7 +401,7 @@ fun BottomNavigationCapsule(
         }
 
         // 最右独立账号圆钮（松果底栏同款）：同高同材质，点开账号选择/登录
-        GlassCircleButton(size = 60.dp, tint = tint, onClick = onAccountClick) {
+        GlassCircleButton(size = 60.dp, role = GlassRole.Shell, tint = tint, onClick = onAccountClick) {
             Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
                 if (avatarUrl != null) {
                     AsyncImage(

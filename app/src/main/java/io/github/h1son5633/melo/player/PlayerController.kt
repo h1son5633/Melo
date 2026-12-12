@@ -35,6 +35,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,7 +70,7 @@ class PlayerController @Inject constructor(
     private val store: SessionStore,
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var sleepJob: Job? = null
     private var consecutiveFailures = 0
 
@@ -85,9 +86,9 @@ class PlayerController @Inject constructor(
 
     private val addressCache = mutableMapOf<String, PlaybackAddress>()
     private val alternativeIndex = mutableMapOf<String, Int>()
-    private val cacheMaxBytes: Long = runBlocking(Dispatchers.IO) {
-        store.getPlain("settings.cacheMb")?.toIntOrNull()?.coerceIn(64, 2048) ?: 512
-    }.toLong() * 1024L * 1024L
+    // 不在注入期 runBlocking 读 DataStore 堵主线程（启动卡退候选）；缓存上限用默认值，
+    // 设置里的 cacheMb 仅作信息展示（与既有行为一致）。
+    private val cacheMaxBytes: Long = 512L * 1024L * 1024L
     private val playbackCache: SimpleCache? = runCatching {
         val cacheDir = File(appContext.cacheDir, "media-cache")
         SimpleCache(cacheDir, LeastRecentlyUsedCacheEvictor(cacheMaxBytes))
@@ -115,10 +116,16 @@ class PlayerController @Inject constructor(
     private val player: ExoPlayer = run {
         val upstream = OkHttpDataSource.Factory(OkHttpClient())
         val resolving = ResolvingDataSource.Factory(upstream, resolver)
-        val cacheFactory = CacheDataSource.Factory().apply {
-            playbackCache?.let { setCache(it) }
-            setUpstreamDataSourceFactory(resolving)
-        }
+        // cache 为 null 时不经 CacheDataSource（其构造对 cache 非空断言，兜底反成崩溃）
+        val cacheFactory: androidx.media3.datasource.DataSource.Factory =
+            if (playbackCache != null) {
+                CacheDataSource.Factory().apply {
+                    setCache(playbackCache)
+                    setUpstreamDataSourceFactory(resolving)
+                }
+            } else {
+                resolving
+            }
         ExoPlayer.Builder(appContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
@@ -133,6 +140,7 @@ class PlayerController @Inject constructor(
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.value = _state.value.copy(isPlaying = isPlaying)
+                if (isPlaying) consecutiveFailures = 0
                 if (!isPlaying) listenSync.onCheckpoint()
             }
 
@@ -141,7 +149,7 @@ class PlayerController @Inject constructor(
                 listenSync.finish(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 val index = player.currentMediaItemIndex
                 _state.value = _state.value.copy(currentIndex = index)
-                consecutiveFailures = 0
+                // 失败计数只在真正播起来时清零，否则熔断永不触发、失败环无限重试
                 _state.value.current?.let { track ->
                     scope.launch(Dispatchers.IO) {
                         database.dao().upsertHistory(track.toHistoryEntity())
@@ -188,7 +196,15 @@ class PlayerController @Inject constructor(
 
     fun togglePlay() {
         startService()
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            // 出错后 ExoPlayer 在 STATE_IDLE，不 prepare 再 play 永远不出声
+            if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+                player.prepare()
+            }
+            player.play()
+        }
     }
 
     fun next() { if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
@@ -292,11 +308,14 @@ class PlayerController @Inject constructor(
         val currentAlt = alternativeIndex[track.stableId] ?: 0
         if (cached != null && currentAlt < cached.playableUrls().lastIndex) {
             alternativeIndex[track.stableId] = currentAlt + 1
+            consecutiveFailures++
             _state.value = _state.value.copy(message = "正在切换备用线路")
             val index = player.currentMediaItemIndex
             val position = player.currentPosition
             player.replaceMediaItem(index, mediaItem(track))
             player.seekTo(index, position)
+            player.prepare()
+            player.play()
             return
         }
         val permission = error.cause is PlaybackPermissionException
@@ -311,7 +330,11 @@ class PlayerController @Inject constructor(
             consecutiveFailures = 0
         } else {
             _state.value = _state.value.copy(message = message)
-            if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+            }
         }
     }
 

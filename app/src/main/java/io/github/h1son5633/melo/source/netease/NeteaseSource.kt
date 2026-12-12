@@ -337,6 +337,8 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     private fun JSONArray?.toTracks(): List<Track> {
         if (this == null) return emptyList()
         return (0 until length()).mapNotNull { optJSONObject(it)?.let { s -> parseSong(s) } }
+            .filter { it.remoteId != "0" && it.remoteId.isNotBlank() }
+            .distinctBy { it.stableId }
     }
 
     private fun JSONArray?.toPlaylists(): List<PlaylistSummary> {
@@ -351,7 +353,8 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                 trackCount = item.optInt("trackCount", 0),
                 creator = item.optJSONObject("creator")?.optString("nickname").orEmpty(),
             )
-        }
+        }.filter { it.remoteId != "0" && it.remoteId.isNotBlank() }
+            .distinctBy { it.remoteId }
     }
 
     private fun JSONArray?.toTracksPlaylists(): List<PlaylistSummary> = toPlaylists()

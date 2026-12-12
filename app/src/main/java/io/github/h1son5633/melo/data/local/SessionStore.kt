@@ -25,16 +25,22 @@ class SessionStore(private val context: Context) {
     private fun key(name: String) = stringPreferencesKey(name)
 
     suspend fun putPlain(name: String, value: String) {
-        context.meloDataStore.edit { it[key(name)] = value }
+        // 存储失败不能杀进程（v0.2.1 裸线程落盘异常即崩的教训）
+        runCatching { context.meloDataStore.edit { it[key(name)] = value } }
     }
 
-    suspend fun getPlain(name: String): String? = context.meloDataStore.data.first()[key(name)]
+    suspend fun getPlain(name: String): String? =
+        runCatching { context.meloDataStore.data.first()[key(name)] }.getOrNull()
 
     suspend fun remove(name: String) {
         context.meloDataStore.edit { it.remove(key(name)) }
     }
 
     suspend fun putSecret(name: String, value: String) {
+        runCatching { putSecretInternal(name, value) }
+    }
+
+    private suspend fun putSecretInternal(name: String, value: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))

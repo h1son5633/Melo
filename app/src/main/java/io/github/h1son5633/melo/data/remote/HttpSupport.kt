@@ -1,7 +1,10 @@
 package io.github.h1son5633.melo.data.remote
 
 import io.github.h1son5633.melo.data.local.SessionStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,7 +24,9 @@ class PersistentCookieJar(
     private val hostHint: String,
 ) : CookieJar {
     private val cookies = mutableMapOf<String, MutableMap<String, Cookie>>()
+    private val lock = Any()
     private val mutex = Mutex()
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var loaded = false
 
     suspend fun ensureLoaded() {
@@ -41,16 +46,17 @@ class PersistentCookieJar(
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val host = url.host
-        val map = this.cookies.getOrPut(host) { mutableMapOf() }
-        cookies.forEach { map[it.name] = it }
+        synchronized(lock) {
+            val map = this.cookies.getOrPut(url.host) { mutableMapOf() }
+            cookies.forEach { map[it.name] = it }
+        }
         persistAsync()
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val now = System.currentTimeMillis()
-        return cookies.values.flatMap { it.values }
-            .filter { it.expiresAt > now && matchesHost(url.host, it.domain) }
+        val snapshot = synchronized(lock) { cookies.values.flatMap { it.values.toList() } }
+        return snapshot.filter { it.expiresAt > now && matchesHost(url.host, it.domain) }
     }
 
     private fun matchesHost(host: String, cookieDomain: String): Boolean {
@@ -58,27 +64,34 @@ class PersistentCookieJar(
         return host == domain || host.endsWith(".$domain")
     }
 
-    fun headerValue(): String = cookies.values.flatMap { it.values }
-        .joinToString("; ") { "${it.name}=${it.value}" }
+    fun headerValue(): String = synchronized(lock) {
+        cookies.values.flatMap { it.values.toList() }
+            .joinToString("; ") { "${it.name}=${it.value}" }
+    }
 
-    fun hasCookie(name: String): Boolean = cookies.values.any { it.containsKey(name) }
+    fun hasCookie(name: String): Boolean =
+        synchronized(lock) { cookies.values.any { it.containsKey(name) } }
 
     suspend fun clear() {
-        cookies.clear()
-        store.removeSecret(storeKey)
+        synchronized(lock) { cookies.clear() }
+        runCatching { store.removeSecret(storeKey) }
     }
 
     private fun persistAsync() {
+        // 裸 Thread + runBlocking 无兜底时异常直接杀进程（v0.2.1 首屏崩溃候选）；
+        // 改 SupervisorJob IO scope + runCatching，落盘失败只丢 cookie 不崩。
         val snapshot = headerValue()
-        Thread {
-            kotlinx.coroutines.runBlocking { store.putSecret(storeKey, snapshot) }
-        }.apply { isDaemon = true }.start()
+        persistScope.launch { runCatching { store.putSecret(storeKey, snapshot) } }
     }
 }
 
 fun httpClient(cookieJar: CookieJar): OkHttpClient = OkHttpClient.Builder()
     .cookieJar(cookieJar)
     .followRedirects(true)
+    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+    .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+    .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+    .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
     .build()
 
 suspend fun OkHttpClient.getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject =

@@ -350,7 +350,7 @@ fun GlassIconButton(
     size: Dp = 44.dp,
     iconSize: Dp = 22.dp,
     tint: Color? = null,
-    role: GlassRole = GlassRole.Shell,
+    role: GlassRole = GlassRole.Card, // 页内钮采样背景层，避免 scene 自采样成环
     backdropOverride: com.kyant.backdrop.Backdrop? = null,
 ) {
     GlassCircleButton(

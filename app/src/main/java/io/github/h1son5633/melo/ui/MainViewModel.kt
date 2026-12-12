@@ -20,6 +20,7 @@ import io.github.h1son5633.melo.source.QrStatus
 import io.github.h1son5633.melo.source.SearchType
 import io.github.h1son5633.melo.source.SourceRegistry
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,6 +115,7 @@ class MainViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+          runCatching {
             store.getPlain("settings.theme")?.toIntOrNull()?.let { v ->
                 _settings.value = _settings.value.copy(themeMode = v)
             }
@@ -144,6 +146,7 @@ class MainViewModel @Inject constructor(
                     )
                 }
             }
+          }
             loadHome()
             refreshAccount()
         }
@@ -168,9 +171,31 @@ class MainViewModel @Inject constructor(
             }
             _home.value = _home.value.copy(loading = _home.value.feed == null)
             runCatching { source.homeFeed() }
-                .onSuccess { feed ->
-                    _home.value = HomeUiState(loading = false, feed = feed)
-                    store.putPlain("home.snapshot.${_sourceId.value}", homeSnapshotJson(feed))
+                .onSuccess { rawFeed ->
+                    // 去重防 Lazy 重复 key 组合期崩溃；空 feed 不覆盖旧快照
+                    val feed = HomeFeed(
+                        rawFeed.dailyTracks.filter { it.remoteId.isNotBlank() && it.remoteId != "0" }
+                            .distinctBy { it.stableId },
+                        rawFeed.playlists.filter { it.remoteId.isNotBlank() && it.remoteId != "0" }
+                            .distinctBy { it.sourceId + it.remoteId },
+                    )
+                    if (feed.dailyTracks.isEmpty() && feed.playlists.isEmpty() && _home.value.feed != null) {
+                        _home.value = _home.value.copy(loading = false)
+                    } else {
+                        _home.value = HomeUiState(
+                            loading = false, feed = feed,
+                            error = if (feed.dailyTracks.isEmpty() && feed.playlists.isEmpty()) {
+                                "暂时没有推荐内容，检查网络后重试"
+                            } else {
+                                null
+                            },
+                        )
+                        if (feed.dailyTracks.isNotEmpty() || feed.playlists.isNotEmpty()) {
+                            runCatching {
+                                store.putPlain("home.snapshot.${_sourceId.value}", homeSnapshotJson(feed))
+                            }
+                        }
+                    }
                 }
                 .onFailure { error ->
                     _home.value = _home.value.copy(
@@ -296,9 +321,11 @@ class MainViewModel @Inject constructor(
 
     fun toggleFavorite(track: Track) {
         viewModelScope.launch {
-            val dao = database.dao()
-            if (dao.isFavorite(track.stableId)) dao.removeFavorite(track.stableId)
-            else dao.upsertFavorite(track.toFavoriteEntity())
+            runCatching {
+                val dao = database.dao()
+                if (dao.isFavorite(track.stableId)) dao.removeFavorite(track.stableId)
+                else dao.upsertFavorite(track.toFavoriteEntity())
+            }
         }
     }
 
@@ -320,7 +347,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun loadLocalTracks() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             val tracks = mutableListOf<Track>()
             runCatching {

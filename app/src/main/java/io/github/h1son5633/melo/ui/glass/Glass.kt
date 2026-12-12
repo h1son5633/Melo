@@ -2,12 +2,7 @@ package io.github.h1son5633.melo.ui.glass
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -54,7 +49,6 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
-import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -260,16 +254,8 @@ fun Modifier.meloGlass(
 @Composable
 fun MeloBackgroundArt(modifier: Modifier = Modifier) {
     val env = LocalGlass.current
-    val transition = rememberInfiniteTransition(label = "bg-drift")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(48_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "drift",
-    )
+    // 光斑静态：无限漂移会使双层全屏 backdrop 每帧失效重录、全部玻璃每帧重跑
+    // blur/lens shader（v0.2.1 卡死主因之一）。动画感由交互动画承担，背景不再动。
     val colors = if (env.dark) {
         listOf(Color(0xFF0E1230), Color(0xFF2A1B4D), Color(0xFF3A2430))
     } else {
@@ -286,14 +272,8 @@ fun MeloBackgroundArt(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .offset(x = (index * 120).dp, y = (index * 180 + 40).dp)
-                    .graphicsLayer {
-                        if (!env.reduceMotion) {
-                            translationX = sin(drift * 6.28f + index * 2.1f) * 40f * density
-                            translationY = sin(drift * 6.28f + index * 1.3f + 1f) * 30f * density
-                        }
-                    }
                     .fillMaxSize(0.7f)
-                    .blur(120.dp)
+                    .blur(72.dp)
                     .background(
                         Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)),
                         CircleShape,
@@ -368,7 +348,9 @@ fun GlassSurface(
 fun GlassCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
-    role: GlassRole = GlassRole.Shell,
+    // 默认 Card（采样背景层）：页内按钮位于 sceneBackdrop 层内部，
+    // 若采样 scene 会自采样成环（v0.2.1 启动卡退主因）。浮层钮需显式传 Shell。
+    role: GlassRole = GlassRole.Card,
     backdropOverride: Backdrop? = null,
     tint: Color? = null,
     onClick: () -> Unit,
