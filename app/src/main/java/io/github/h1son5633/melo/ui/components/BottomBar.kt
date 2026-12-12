@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -426,6 +428,7 @@ fun MiniPlayer(
     onPrevious: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onArtworkBounds: (Rect) -> Unit = {},
 ) {
     var lastTrack by remember { mutableStateOf<Track?>(null) }
     if (track != null) lastTrack = track
@@ -509,7 +512,8 @@ fun MiniPlayer(
                         label = "mini-artwork",
                     ) { artwork ->
                         Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)),
+                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                .onGloballyPositioned { onArtworkBounds(it.boundsInRoot()) },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (artwork != null) {

@@ -1,6 +1,14 @@
 package io.github.h1son5633.melo.ui
 
 import android.app.Activity
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -128,6 +136,15 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     var showSettings by remember { mutableStateOf(false) }
     var playlistTheme by remember { mutableStateOf<androidx.compose.ui.graphics.Color?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
+    // 松果 SongPlayerOrigin 等效：记录迷你播放器封面源位置，展开时封面飞行放大
+    var miniArtworkBounds by remember { mutableStateOf<Rect?>(null) }
+    val playerMorph = remember { Animatable(0f) }
+    LaunchedEffect(showPlayer) {
+        if (showPlayer) {
+            playerMorph.snapTo(0f)
+            playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
+        }
+    }
     var showAuth by rememberSaveable { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
@@ -224,7 +241,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 viewModel.openPlaylist(playlist)
                                 openedPlaylist = playlist
                             },
-                            onAccountClick = { showAuth = true },
                             onSettingsClick = { showSettings = true },
                             onSearchClick = { animateToPage(3) },
                             currentStableId = playerState.current?.stableId,
@@ -350,6 +366,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         onNext = { player.next() },
                         onPrevious = { player.previous() },
                         onOpen = { showPlayer = true },
+                        onArtworkBounds = { miniArtworkBounds = it },
                     )
                     BottomNavigationCapsule(
                         tabs = tabs,
@@ -375,12 +392,11 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 }
             }
 
-            // 播放页：上滑展开
+            // 播放页：封面从迷你播放器源位置飞行放大（松果 PlayerCoverMotion 等效），
+            // 背景/控件随 morph progress 淡入，不再整页生硬上滑
             AnimatedVisibility(
                 visible = showPlayer,
-                enter = slideInVertically(
-                    spring(dampingRatio = 0.88f, stiffness = 300f),
-                ) { it } + fadeIn(tween(260)),
+                enter = fadeIn(tween(320)),
                 // 关闭位移由播放页 dragOffset 单条动画走完，这里只淡出，
                 // 不再叠加滑出，避免滑下去又回弹一次
                 exit = fadeOut(tween(180)),
@@ -389,6 +405,32 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     viewModel = viewModel, player = player,
                     onClose = { showPlayer = false },
                 )
+            }
+
+            // 飞行封面层：源 bounds → 播放页大封面位置/尺寸/圆角插值
+            val morphSrc = miniArtworkBounds
+            val morphArtwork = playerState.current?.artworkUrl
+            if (showPlayer && morphSrc != null && morphArtwork != null && playerMorph.value < 0.99f) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val density = LocalDensity.current
+                    val p = playerMorph.value.coerceIn(0f, 1f)
+                    val targetSizePx = with(density) { (maxWidth - 40.dp).toPx() }
+                    val targetX = with(density) { 20.dp.toPx() }
+                    val targetY = (with(density) { maxHeight.toPx() } - targetSizePx) / 2f -
+                        with(density) { 70.dp.toPx() }
+                    val sizePx = lerp(morphSrc.width, targetSizePx, p)
+                    val xPx = lerp(morphSrc.left, targetX, p)
+                    val yPx = lerp(morphSrc.top, targetY, p)
+                    AsyncImage(
+                        model = morphArtwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .offset { IntOffset(xPx.toInt(), yPx.toInt()) }
+                            .size(with(density) { sizePx.toDp() })
+                            .clip(RoundedCornerShape(lerp(12f, 28f, p).dp)),
+                    )
+                }
             }
 
             // 消息条

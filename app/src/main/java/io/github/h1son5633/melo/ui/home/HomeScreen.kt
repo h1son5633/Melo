@@ -66,7 +66,6 @@ fun HomeScreen(
     viewModel: MainViewModel,
     onPlay: (List<Track>, Int) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onAccountClick: () -> Unit,
     onSettingsClick: (() -> Unit)? = null,
     onSearchClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -100,19 +99,6 @@ fun HomeScreen(
                     GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                }
-                GlassCircleButton(size = 48.dp, onClick = onAccountClick) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        if (account?.avatarUrl != null) {
-                            AsyncImage(
-                                account!!.avatarUrl, null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(48.dp).clip(CircleShape),
-                            )
-                        } else {
-                            Icon(MeloIcons.User, null, tint = onGlassColor(), modifier = Modifier.size(24.dp))
                         }
                     }
                 }
