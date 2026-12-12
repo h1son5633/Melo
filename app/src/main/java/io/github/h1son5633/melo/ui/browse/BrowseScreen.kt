@@ -211,6 +211,7 @@ fun BrowseScreen(
                 }
             }
         }
+    }
         if (onSettingsClick != null) {
             FloatingSettingsGear(onClick = onSettingsClick, modifier = Modifier.align(Alignment.TopEnd))
         }
