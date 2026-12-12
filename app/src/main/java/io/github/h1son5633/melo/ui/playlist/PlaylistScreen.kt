@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.palette.graphics.Palette
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -490,35 +495,49 @@ fun PlaylistScreen(
             Spacer(Modifier.size(10.dp))
             Box {
                 TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor) { showMenu = !showMenu }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showMenu,
-                    enter = fadeIn(tween(200)) + scaleIn(
-                        spring(dampingRatio = 0.8f, stiffness = 380f),
-                        initialScale = 0.85f,
-                    ),
-                    exit = fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 0.9f),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 54.dp),
-                ) {
-                    GlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        role = GlassRole.Card,
+                // 绝对定位浮层：锚定 ⋯ 按钮下方展开，顶部按钮纹丝不动；
+                // 真玻璃 Popover 材质 + 主题染色，文字用 ink 保证对比
+                if (showMenu) {
+                    Popup(
+                        alignment = Alignment.TopEnd,
+                        offset = IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.roundToPx() }),
+                        onDismissRequest = { showMenu = false },
+                        properties = PopupProperties(focusable = true),
                     ) {
-                        Column(Modifier.padding(8.dp)) {
-                            MenuRow("播放全部", ink) {
-                                showMenu = false
-                                if (tracks.isNotEmpty()) onPlay(tracks, 0)
-                            }
-                            MenuRow("随机播放", ink) {
-                                showMenu = false
-                                if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
-                            }
-                            MenuRow("收藏全部", ink) {
-                                showMenu = false
-                                saveAll()
-                            }
-                            MenuRow("分享歌单", ink) {
-                                showMenu = false
-                                sharePlaylist()
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = true,
+                            enter = fadeIn(tween(180)) + scaleIn(
+                                spring(dampingRatio = 0.82f, stiffness = 420f),
+                                initialScale = 0.86f,
+                                transformOrigin = TransformOrigin(1f, 0f),
+                            ),
+                            exit = fadeOut(tween(140)),
+                        ) {
+                            GlassSurface(
+                                modifier = Modifier.width(196.dp),
+                                shape = RoundedCornerShape(22.dp),
+                                role = GlassRole.Popover,
+                                tint = bgColor,
+                                haloScale = 0.35f,
+                            ) {
+                                Column(Modifier.padding(8.dp)) {
+                                    MenuRow("播放全部", ink) {
+                                        showMenu = false
+                                        if (tracks.isNotEmpty()) onPlay(tracks, 0)
+                                    }
+                                    MenuRow("随机播放", ink) {
+                                        showMenu = false
+                                        if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
+                                    }
+                                    MenuRow("收藏全部", ink) {
+                                        showMenu = false
+                                        saveAll()
+                                    }
+                                    MenuRow("分享歌单", ink) {
+                                        showMenu = false
+                                        sharePlaylist()
+                                    }
+                                }
                             }
                         }
                     }
@@ -541,6 +560,7 @@ private fun TopCircleButton(
         shape = CircleShape,
         role = GlassRole.Card,
         tint = theme,
+        haloScale = 0f,
         pressScale = 0.09f,
         onClick = onClick,
     ) {
@@ -554,7 +574,7 @@ private fun TopCircleButton(
 private fun MenuRow(label: String, ink: Color, onClick: () -> Unit) {
     Text(
         label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )

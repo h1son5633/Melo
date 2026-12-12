@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
@@ -92,6 +93,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     val settings by viewModel.settings.collectAsState()
@@ -368,7 +370,9 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 enter = slideInVertically(
                     spring(dampingRatio = 0.88f, stiffness = 300f),
                 ) { it } + fadeIn(tween(260)),
-                exit = slideOutVertically(tween(320)) { it } + fadeOut(tween(220)),
+                // 关闭位移由播放页 dragOffset 单条动画走完，这里只淡出，
+                // 不再叠加滑出，避免滑下去又回弹一次
+                exit = fadeOut(tween(180)),
             ) {
                 NowPlayingScreen(
                     viewModel = viewModel, player = player,

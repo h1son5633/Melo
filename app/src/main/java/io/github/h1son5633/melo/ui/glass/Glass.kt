@@ -111,11 +111,16 @@ private data class GlassRecipe(
     val washDark: Float,
 )
 
+// 全部玻璃元素统一松果 chrome 配方（SongChromeReferenceMaterial
+// OpticalRecipe）：壳 diffusion 3.5/bevel 11/refraction 18、弹层 8/12/18、
+// 透镜 0.45/7/5。wash 松果原值仅 0.035–0.08（靠 shader 保护+墨色自适应），
+// Melo 文字色固定，wash 适度抬到 0.14–0.22 保可读，仍远低于旧版 0.34–0.52
+// 的实心粉雾；无外阴影（shadow=null 同松果），只有 faint contact outline。
 private fun recipe(role: GlassRole): GlassRecipe = when (role) {
-    GlassRole.Shell -> GlassRecipe(16f, 7f, 10f, 0.40f, 0.34f)
-    GlassRole.Lens -> GlassRecipe(1.5f, 7f, 6f, 0.30f, 0.16f)
-    GlassRole.Popover -> GlassRecipe(24f, 8f, 10f, 0.52f, 0.46f)
-    GlassRole.Card -> GlassRecipe(14f, 5f, 7f, 0.34f, 0.28f)
+    GlassRole.Shell -> GlassRecipe(3.5f, 11f, 18f, 0.16f, 0.14f)
+    GlassRole.Lens -> GlassRecipe(0.45f, 7f, 5f, 0.06f, 0.05f)
+    GlassRole.Popover -> GlassRecipe(8f, 12f, 18f, 0.22f, 0.20f)
+    GlassRole.Card -> GlassRecipe(6f, 8f, 12f, 0.14f, 0.12f)
 }
 
 data class GlassEnvironment(
@@ -259,7 +264,7 @@ fun Modifier.meloGlass(
                 val base = if (dark) Color(0xFF14162A) else Color.White
                 drawRect(base.copy(alpha = wash.coerceIn(0f, 0.85f)))
                 // 浮动元素染色（FloatingElementsViewModel 等效）：主题色叠进玻璃
-                if (tint != null) drawRect(tint.copy(alpha = 0.38f))
+                if (tint != null) drawRect(tint.copy(alpha = 0.22f))
                 if (dark) drawRect(Color.Black.copy(alpha = GlassTokens.darkOverlayAlpha * 0.5f))
             },
         )

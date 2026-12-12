@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,7 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -166,6 +169,26 @@ fun NowPlayingScreen(
     val scope = rememberCoroutineScope()
     val dragOffset = remember { Animatable(0f) }
     val density = LocalDensity.current
+    var pageHeightPx by remember { mutableFloatStateOf(0f) }
+    val velocityTracker = remember { VelocityTracker() }
+    var dismissing by remember { mutableStateOf(false) }
+
+    // 单一连续关闭（松果 PlayerSurfaceMotion 式）：位移由 dragOffset 一条
+    // 动画走完到屏外再 onClose，MeloApp exit 只淡出，不叠加第二次滑出/回弹。
+    // 松果参数：阈值=行程 14%、松手速度投影 0.16s、临界阻尼无过冲。
+    fun dismissWithSlide(initialVelocity: Float = 0f) {
+        if (dismissing) return
+        dismissing = true
+        scope.launch {
+            val target = if (pageHeightPx > 0f) pageHeightPx else 2400f
+            dragOffset.animateTo(
+                target,
+                spring(dampingRatio = 1f, stiffness = 300f),
+                initialVelocity = initialVelocity,
+            )
+            onClose()
+        }
+    }
 
     LaunchedEffect(track?.stableId) {
         if (track != null) viewModel.loadLyrics(track)
@@ -176,35 +199,42 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .graphicsLayer {
                 translationY = dragOffset.value
-                val p = (dragOffset.value / (420f * density.density)).coerceIn(0f, 1f)
+                val p = (dragOffset.value / (if (pageHeightPx > 0f) pageHeightPx else 2400f)).coerceIn(0f, 1f)
                 val s = 1f - 0.06f * p
                 scaleX = s
                 scaleY = s
                 alpha = 1f - 0.25f * p
             }
+            .onSizeChanged { pageHeightPx = it.height.toFloat() }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
                     onDragEnd = {
-                        if (dragOffset.value > 130f * density.density) {
-                            onClose()
-                            scope.launch { dragOffset.snapTo(0f) }
+                        val velocity = velocityTracker.calculateVelocity().y
+                        val travel = if (pageHeightPx > 0f) pageHeightPx else 2400f
+                        // 松果 releaseTarget：投影位移过 14% 阈值或甩速够大则关闭
+                        val projected = dragOffset.value + velocity * 0.16f
+                        if (projected >= travel * 0.14f || velocity >= travel * 1.15f) {
+                            dismissWithSlide(velocity)
                         } else {
                             scope.launch {
                                 dragOffset.animateTo(
                                     0f,
-                                    spring(dampingRatio = 0.82f, stiffness = 380f),
+                                    spring(dampingRatio = 0.86f, stiffness = 380f),
+                                    initialVelocity = velocity,
                                 )
                             }
                         }
                     },
                     onDragCancel = {
                         scope.launch {
-                            dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 380f))
+                            dragOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 380f))
                         }
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (dragOffset.value > 0f || dragAmount > 0f) {
+                        if (!dismissing && (dragOffset.value > 0f || dragAmount > 0f)) {
                             change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             scope.launch {
                                 dragOffset.snapTo((dragOffset.value + dragAmount).coerceAtLeast(0f))
                             }
@@ -282,7 +312,7 @@ fun NowPlayingScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 ControlButton(
                     MeloIcons.ChevronDown, "关闭", 42.dp, 26.dp, playerBackdrop, shiftX = 0f,
-                    onClick = onClose,
+                    onClick = { dismissWithSlide() },
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -501,7 +531,9 @@ fun NowPlayingScreen(
                         initialScale = 0.82f,
                     ) + slideInVertically(tween(260)) { it / 3 },
                     exit = fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 0.9f),
-                    modifier = Modifier.align(Alignment.TopCenter).padding(bottom = 86.dp),
+                    // 绝对浮层：offset 不参与布局，展开时页面元素纹丝不动
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .offset(y = (-76).dp),
                 ) {
                     GlassSurface(
                         shape = RoundedCornerShape(24.dp),
