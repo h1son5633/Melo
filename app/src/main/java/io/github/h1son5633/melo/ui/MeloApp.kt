@@ -242,7 +242,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 openedPlaylist = playlist
                             },
                             onSettingsClick = { showSettings = true },
-                            onSearchClick = { animateToPage(3) },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )

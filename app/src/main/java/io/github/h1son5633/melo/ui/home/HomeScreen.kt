@@ -67,7 +67,6 @@ fun HomeScreen(
     onPlay: (List<Track>, Int) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onSettingsClick: (() -> Unit)? = null,
-    onSearchClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     currentStableId: String? = null,
     isPlaying: Boolean = false,
@@ -99,43 +98,6 @@ fun HomeScreen(
                     GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
-                        }
-                    }
-                }
-            }
-        }
-        if (onSearchClick != null) {
-            item(key = "search-bar", contentType = "search") {
-                // 松果 TopLevelSearchChrome 数值：行高 48dp、胶囊表面 44dp 全圆角、
-                // 松果玻璃、内边距横 14dp、图标 24dp、图标文字间距 8dp、
-                // 占位 16sp/行高 22sp；点按进搜索页，不自动弹键盘
-                Box(
-                    Modifier.fillMaxWidth().height(48.dp).entrance(1, "home-search"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    GlassSurface(
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                        shape = CircleShape,
-                        role = GlassRole.Shell,
-                        // 页内玻璃只采背景层：搜索条在 sceneBackdrop 层内，
-                        // 采场景层会自采样成环（v0.2.3 启动卡退主因）
-                        sampling = GlassSampling.Page,
-                        haloScale = 1f,
-                        onClick = onSearchClick,
-                    ) {
-                        Row(
-                            Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                MeloIcons.Search, null, tint = secondaryGlassColor(),
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Text(
-                                "搜索歌曲、歌单", color = secondaryGlassColor(),
-                                fontSize = 16.sp, lineHeight = 22.sp,
-                            )
                         }
                     }
                 }
