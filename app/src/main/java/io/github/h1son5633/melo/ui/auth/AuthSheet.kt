@@ -95,7 +95,7 @@ fun AuthSheetContent(
                 Column(Modifier.weight(1f)) {
                     Text("登录", color = onGlassColor(), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "登录后同步你的歌单与权益",
+                        "登哪个平台的号，就在哪个平台听歌与搜索",
                         color = secondaryGlassColor(), fontSize = 13.sp,
                     )
                 }

@@ -103,6 +103,8 @@ fun PlaylistScreen(
     isPlaying: Boolean = false,
 ) {
     val tracks by viewModel.playlistTracks.collectAsState()
+    val playlistLoading by viewModel.playlistLoading.collectAsState()
+    val playlistError by viewModel.playlistError.collectAsState()
     val context = LocalContext.current
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
@@ -180,12 +182,9 @@ fun PlaylistScreen(
         savedAll = true
     }
 
+    // 整页统一主题色（苹果 extend_color_background）：按钮行/描述/列表同底色，不许横带断层
     Box(
-        modifier = modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(bgColor, bgColor.copy(alpha = 0.92f), darken(bgColor, 0.72f)),
-            ),
-        ),
+        modifier = modifier.fillMaxSize().background(bgColor),
     ) {
         LazyColumn(
             state = listState,
@@ -194,7 +193,8 @@ fun PlaylistScreen(
         ) {
             item(key = "hero", contentType = "hero") {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(0.78f),
+                    Modifier.fillMaxWidth().aspectRatio(0.78f)
+                        .clip(androidx.compose.ui.graphics.RectangleShape),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     // 全幅大图，视差 + 渐隐
@@ -291,6 +291,8 @@ fun PlaylistScreen(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
                         role = GlassRole.Card,
+                        tint = bgColor,
+                        haloScale = 0f,
                         pressScale = 0.08f,
                         onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
                     ) {
@@ -321,6 +323,8 @@ fun PlaylistScreen(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
                         role = GlassRole.Card,
+                        tint = bgColor,
+                        haloScale = 0f,
                         pressScale = 0.08f,
                         onClick = { saveAll() },
                     ) {
@@ -334,29 +338,51 @@ fun PlaylistScreen(
                 }
             }
 
-            item(key = "description", contentType = "description") {
-                Text(
-                    buildString {
-                        append(playlist.name)
-                        if (playlist.creator.isNotBlank()) append(" · ${playlist.creator}")
-                        append("。在 Melo 里播放、随机或收藏整张歌单。")
-                    },
-                    color = inkSecondary, fontSize = 15.sp, lineHeight = 21.sp,
-                    maxLines = if (descExpanded) 6 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                        .clickable { descExpanded = !descExpanded }
-                        .entrance(1, "playlist-desc"),
-                )
+            if (playlist.description.isNotBlank()) {
+                item(key = "description", contentType = "description") {
+                    Text(
+                        playlist.description,
+                        color = inkSecondary, fontSize = 15.sp, lineHeight = 21.sp,
+                        maxLines = if (descExpanded) 6 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .clickable { descExpanded = !descExpanded }
+                            .entrance(1, "playlist-desc"),
+                    )
+                }
             }
 
             if (tracks.isEmpty()) {
                 item(key = "loading", contentType = "loading") {
-                    Text(
-                        "正在加载歌单…", color = inkSecondary, fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    )
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when {
+                            playlistLoading -> {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    color = ink, modifier = Modifier.size(28.dp),
+                                )
+                                Text("正在加载歌单…", color = inkSecondary, fontSize = 14.sp)
+                            }
+                            playlistError != null -> {
+                                Text("加载失败", color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Text(playlistError!!, color = inkSecondary, fontSize = 13.sp)
+                                GlassSurface(
+                                    shape = CircleShape, role = GlassRole.Card, tint = bgColor,
+                                    haloScale = 0f, onClick = { viewModel.openPlaylist(playlist) },
+                                ) {
+                                    Text(
+                                        "重试", color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp),
+                                    )
+                                }
+                            }
+                            else -> Text("这个歌单暂时没有歌曲", color = inkSecondary, fontSize = 14.sp)
+                        }
+                    }
                 }
             }
 

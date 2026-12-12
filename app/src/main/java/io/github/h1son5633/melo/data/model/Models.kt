@@ -26,6 +26,7 @@ data class PlaylistSummary(
     val coverUrl: String? = null,
     val trackCount: Int = 0,
     val creator: String = "",
+    val description: String = "",
 )
 
 @Immutable

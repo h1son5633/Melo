@@ -188,6 +188,7 @@ class KugouSource(store: SessionStore) : MusicSource {
                     .ifBlank { item.optString("pic") }.ifBlank { null },
                 trackCount = item.optInt("songcount", item.optInt("playcount", 0)),
                 creator = item.optString("nickname").ifBlank { item.optString("username") },
+                description = item.optString("intro").ifBlank { item.optString("des") },
             )
         }
     }

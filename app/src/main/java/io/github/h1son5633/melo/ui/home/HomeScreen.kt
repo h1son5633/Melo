@@ -74,8 +74,6 @@ fun HomeScreen(
     val home by viewModel.home.collectAsState()
     val account by viewModel.account.collectAsState()
     val history by viewModel.history.collectAsState()
-    val sources = viewModel.sources
-    val sourceId by viewModel.sourceId.collectAsState()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
@@ -118,15 +116,6 @@ fun HomeScreen(
                 }
             }
         }
-        item(key = "source-switch", contentType = "switch") {
-            GlassSegmented(
-                options = sources.map { it.displayName },
-                selectedIndex = sources.indexOfFirst { it.id == sourceId }.coerceAtLeast(0),
-                onSelect = { viewModel.selectSource(sources[it].id) },
-                modifier = Modifier.fillMaxWidth().entrance(1, "home-source"),
-            )
-        }
-
         val feed = home.feed
         if (home.loading && feed == null) {
             item(key = "skeleton", contentType = "skeleton") { HomeSkeleton() }

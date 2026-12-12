@@ -109,14 +109,6 @@ fun BrowseScreen(
                 }
             }
         }
-        item(key = "source", contentType = "switch") {
-            GlassSegmented(
-                options = sources.map { it.displayName },
-                selectedIndex = sources.indexOfFirst { it.id == sourceId }.coerceAtLeast(0),
-                onSelect = { viewModel.selectSource(sources[it].id) },
-                modifier = Modifier.fillMaxWidth().entrance(1, "browse-source"),
-            )
-        }
         item(key = "categories", contentType = "chips") {
             androidx.compose.foundation.lazy.LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

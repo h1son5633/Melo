@@ -99,6 +99,10 @@ class MainViewModel @Inject constructor(
 
     private val _playlistTracks = MutableStateFlow<List<Track>>(emptyList())
     val playlistTracks: StateFlow<List<Track>> = _playlistTracks.asStateFlow()
+    private val _playlistLoading = MutableStateFlow(false)
+    val playlistLoading: StateFlow<Boolean> = _playlistLoading.asStateFlow()
+    private val _playlistError = MutableStateFlow<String?>(null)
+    val playlistError: StateFlow<String?> = _playlistError.asStateFlow()
 
     private val _localTracks = MutableStateFlow<List<Track>>(emptyList())
     val localTracks: StateFlow<List<Track>> = _localTracks.asStateFlow()
@@ -137,7 +141,19 @@ class MainViewModel @Inject constructor(
             store.getPlain("settings.ncblListenSync")?.toBooleanStrictOrNull()?.let { v ->
                 _settings.value = _settings.value.copy(ncblListenSyncEnabled = v)
             }
-            store.getPlain("source.current")?.let { _sourceId.value = it }
+            // 平台由账号决定：上次在账号里选的平台优先；该平台没登录而另一平台
+            // 已登录则切到已登录的；都没登录默认网易云。页面上不再有音源选择器。
+            val stored = store.getPlain("source.current")
+            val loggedIn = sources.filter { src ->
+                runCatching { src.sessionStatus() }.getOrDefault(SessionStatus.GUEST) ==
+                    SessionStatus.AUTHENTICATED
+            }.map { it.id }
+            _sourceId.value = when {
+                stored != null && stored in loggedIn -> stored
+                loggedIn.isNotEmpty() -> loggedIn.first()
+                stored != null && sources.any { it.id == stored } -> stored
+                else -> "netease"
+            }
             store.getPlain("search.history")?.let { raw ->
                 runCatching {
                     val arr = org.json.JSONArray(raw)
@@ -152,6 +168,7 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /** 仅账号选择（底栏账号圆圈弹层）调用：选/登哪个平台，全 App 就走哪个平台。 */
     fun selectSource(id: String) {
         if (_sourceId.value == id) return
         _sourceId.value = id
@@ -268,7 +285,13 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val cookie = store.getSecret("web.cookies.$sourceIdForLogin") ?: return@launch
             runCatching { registry.get(sourceIdForLogin).importWebCookies(cookie) }
-            refreshAccount()
+            // 网页登录了哪个平台，当前平台就切到哪个
+            if (_sourceId.value != sourceIdForLogin) {
+                selectSource(sourceIdForLogin)
+            } else {
+                refreshAccount()
+                loadHome()
+            }
         }
     }
 
@@ -306,9 +329,14 @@ class MainViewModel @Inject constructor(
 
     fun openPlaylist(playlist: PlaylistSummary) {
         viewModelScope.launch {
-            _playlistTracks.value = runCatching {
+            _playlistLoading.value = true
+            _playlistError.value = null
+            _playlistTracks.value = emptyList()
+            runCatching {
                 registry.get(playlist.sourceId).playlistTracks(playlist.remoteId)
-            }.getOrDefault(emptyList())
+            }.onSuccess { _playlistTracks.value = it }
+                .onFailure { _playlistError.value = it.message ?: "歌单加载失败" }
+            _playlistLoading.value = false
         }
     }
 
@@ -391,7 +419,7 @@ class MainViewModel @Inject constructor(
         feed.playlists.forEach { p ->
             playlists.put(JSONObject().apply {
                 put("sourceId", p.sourceId); put("remoteId", p.remoteId); put("name", p.name)
-                put("coverUrl", p.coverUrl ?: ""); put("trackCount", p.trackCount); put("creator", p.creator)
+                put("coverUrl", p.coverUrl ?: ""); put("trackCount", p.trackCount); put("creator", p.creator); put("description", p.description)
             })
         }
         obj.put("tracks", tracks); obj.put("playlists", playlists)
@@ -415,6 +443,7 @@ class MainViewModel @Inject constructor(
             PlaylistSummary(
                 p.optString("sourceId"), p.optString("remoteId"), p.optString("name"),
                 p.optString("coverUrl").ifBlank { null }, p.optInt("trackCount"), p.optString("creator"),
+                p.optString("description"),
             )
         }
         return HomeFeed(tracks, playlists)

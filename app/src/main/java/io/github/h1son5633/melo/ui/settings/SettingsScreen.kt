@@ -113,18 +113,12 @@ fun SettingsScreen(
                             color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "当前音源：${viewModel.sources.first { it.id == sourceId }.displayName}" +
+                            "当前平台：${viewModel.sources.first { it.id == sourceId }.displayName}（点底栏账号圆圈切换）" +
                                 if (status == SessionStatus.GUEST) " · 游客可浏览与搜索" else "",
                             color = secondaryGlassColor(), fontSize = 13.sp,
                         )
                     }
                 }
-                GlassSegmented(
-                    options = viewModel.sources.map { it.displayName },
-                    selectedIndex = viewModel.sources.indexOfFirst { it.id == sourceId }.coerceAtLeast(0),
-                    onSelect = { viewModel.selectSource(viewModel.sources[it].id) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassSurface(shape = CircleShape, role = GlassRole.Card, onClick = onLoginClick) {
                         Text(

@@ -73,8 +73,6 @@ fun SearchScreen(
     isPlaying: Boolean = false,
 ) {
     val search by viewModel.search.collectAsState()
-    val sources = viewModel.sources
-    val sourceId by viewModel.sourceId.collectAsState()
     // 不自动抢焦点：点搜索框才弹键盘；切后台清焦点，回前台不重弹 IME
     val focusManager = LocalFocusManager.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -116,13 +114,7 @@ fun SearchScreen(
                 options = listOf("歌曲", "专辑", "歌手", "歌单"),
                 selectedIndex = search.typeIndex,
                 onSelect = { viewModel.updateSearchType(it) },
-                modifier = Modifier.weight(1.6f),
-            )
-            GlassSegmented(
-                options = sources.map { it.displayName },
-                selectedIndex = sources.indexOfFirst { it.id == sourceId }.coerceAtLeast(0),
-                onSelect = { viewModel.selectSource(sources[it].id) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 

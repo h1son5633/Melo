@@ -352,6 +352,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                 coverUrl = (item.optString("picUrl").ifBlank { item.optString("coverImgUrl") }).ifBlank { null },
                 trackCount = item.optInt("trackCount", 0),
                 creator = item.optJSONObject("creator")?.optString("nickname").orEmpty(),
+                description = item.optString("description").ifBlank { item.optString("copywriter") },
             )
         }.filter { it.remoteId != "0" && it.remoteId.isNotBlank() }
             .distinctBy { it.remoteId }
