@@ -329,7 +329,7 @@ fun NowPlayingScreen(
                     scrubbing = true
                     scrubValue = value
                 },
-                valueRange = 0f..state.durationMs.coerceAtLeast(1L).toFloat(),
+                valueRange = 0f..effectiveDurationMs(state.durationMs, track).coerceAtLeast(1L).toFloat(),
                 onValueChangeFinished = {
                     player.seekTo(scrubValue.toLong())
                     scrubbing = false
@@ -342,7 +342,7 @@ fun NowPlayingScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "-${formatDuration((state.durationMs - state.positionMs).coerceAtLeast(0L))}",
+                    "-${formatDuration((effectiveDurationMs(state.durationMs, track) - state.positionMs).coerceAtLeast(0L))}",
                     color = secondaryGlassColor(), fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                 )
             }
@@ -525,16 +525,32 @@ private fun CoverArt(track: Track, isPlaying: Boolean) {
                     spotColor = Color.Black.copy(alpha = 0.35f),
                 )
                 .clip(RoundedCornerShape(28.dp))
-                .background(onGlassColor().copy(alpha = 0.10f)),
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color(0xFF3A4A8C), Color(0xFF7A4A9C), Color(0xFFC96A7A)),
+                    ),
+                ),
             contentAlignment = Alignment.Center,
         ) {
+            // 占位层永远在图下：artwork 为空/加载中/失败都不会整块空白
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    MeloIcons.Music, null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(88.dp),
+                )
+                Text(
+                    current.title, color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 12.dp, start = 24.dp, end = 24.dp),
+                )
+            }
             if (request != null) {
                 AsyncImage(
                     request, null, contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                Icon(MeloIcons.Music, null, tint = onGlassColor().copy(alpha = 0.6f), modifier = Modifier.size(88.dp))
             }
         }
     }
@@ -773,3 +789,7 @@ private fun LyricsView(
         }
     }
 }
+
+/** 播放器还没报时长时用曲目元数据时长，避免两头都是 0:00。 */
+private fun effectiveDurationMs(playerDurationMs: Long, track: Track): Long =
+    if (playerDurationMs > 0L) playerDurationMs else track.durationMs
