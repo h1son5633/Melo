@@ -189,16 +189,26 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         val tracks = playlist.optJSONArray("tracks").toTracks()
         val ids = playlist.optJSONArray("trackIds") ?: return tracks
         val idList = (0 until ids.length()).mapNotNull { ids.optJSONObject(it)?.optLong("id") }
-        if (tracks.size >= idList.size) return tracks
-        // tracks 被截断时按 trackIds 分批拉 v3 详情并按原顺序组装（松果同款）
+        // tracks 被截断或小封面缺失时，按 trackIds 分批拉 v3 详情补全并按原顺序组装
         val byId = tracks.associateBy { it.remoteId }.toMutableMap()
-        val missing = idList.filter { it.toString() !in byId }
+        val missing = idList.filter {
+            val t = byId[it.toString()]
+            t == null || t.artworkUrl.isNullOrBlank()
+        }
+        if (missing.isEmpty()) return tracks
         missing.chunked(200).forEach { chunk ->
             val c = chunk.joinToString(",", "[", "]") { "{\"id\":$it}" }
             val detail = runCatching {
                 client.getJson("https://music.163.com/api/v3/song/detail?c=${Uri.encode(c)}")
             }.getOrNull()
-            detail?.optJSONArray("songs").toTracks().forEach { byId[it.remoteId] = it }
+            detail?.optJSONArray("songs").toTracks().forEach { fresh ->
+                val old = byId[fresh.remoteId]
+                byId[fresh.remoteId] = if (old != null && fresh.artworkUrl.isNullOrBlank()) {
+                    fresh.copy(artworkUrl = old.artworkUrl)
+                } else {
+                    fresh
+                }
+            }
         }
         return idList.mapNotNull { byId[it.toString()] }
     }
@@ -335,7 +345,12 @@ class NeteaseSource(store: SessionStore) : MusicSource {
             (0 until arr.length()).joinToString(" / ") { arr.optJSONObject(it)?.optString("name").orEmpty() }
         }.orEmpty()
         val album = song.optJSONObject("album") ?: song.optJSONObject("al")
-        val artwork = album?.optString("picUrl")?.ifBlank { null }
+        // picUrl 常为 http 明文，Android 默认拦截导致小封面全占位；统一升 https
+        val artwork = listOf(
+            album?.optString("picUrl"),
+            album?.optString("blurPicUrl"),
+            song.optString("picUrl"),
+        ).firstOrNull { !it.isNullOrBlank() }?.replaceFirst("http://", "https://")
         return Track(
             sourceId = id,
             remoteId = song.optLong("id").toString(),
@@ -362,7 +377,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                 sourceId = id,
                 remoteId = item.optLong("id").toString(),
                 name = item.optString("name"),
-                coverUrl = (item.optString("picUrl").ifBlank { item.optString("coverImgUrl") }).ifBlank { null },
+                coverUrl = (item.optString("picUrl").ifBlank { item.optString("coverImgUrl") }).ifBlank { null }?.replaceFirst("http://", "https://"),
                 trackCount = item.optInt("trackCount", 0),
                 creator = item.optJSONObject("creator")?.optString("nickname").orEmpty(),
                 description = item.optString("description").ifBlank { item.optString("copywriter") },

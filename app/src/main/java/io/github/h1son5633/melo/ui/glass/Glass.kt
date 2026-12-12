@@ -295,7 +295,7 @@ fun Modifier.meloGlass(
                         else Color.Black.copy(alpha = 0.035f),
                     )
                 }
-                if (tint != null) drawRect(tint.copy(alpha = 0.22f))
+                if (tint != null) drawRect(tint.copy(alpha = 0.08f))
             },
         )
 }
@@ -425,7 +425,7 @@ fun GlassCircleButton(
         sampling = sampling,
         backdropOverride = backdropOverride,
         tint = tint,
-        haloScale = 0f,
+        haloScale = 0.7f,
         pressScale = 0.07f,
         onClick = onClick,
         content = content,

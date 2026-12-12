@@ -134,7 +134,7 @@ fun HomeScreen(
                         // 页内玻璃只采背景层：搜索条在 sceneBackdrop 层内，
                         // 采场景层会自采样成环（v0.2.3 启动卡退主因）
                         sampling = GlassSampling.Page,
-                        haloScale = 0.35f,
+                        haloScale = 1f,
                         onClick = onSearchClick,
                     ) {
                         Row(

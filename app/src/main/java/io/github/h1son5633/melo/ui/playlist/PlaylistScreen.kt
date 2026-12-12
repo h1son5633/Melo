@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.palette.graphics.Palette
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -119,6 +122,8 @@ fun PlaylistScreen(
     }
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    // 兄弟采样：列表层与顶部按钮行同级，顶钮采列表（含头图）透出封面，不自采样
+    val playlistBackdrop = rememberLayerBackdrop()
     var showMenu by remember { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
@@ -196,7 +201,7 @@ fun PlaylistScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().layerBackdrop(playlistBackdrop),
             contentPadding = PaddingValues(bottom = 196.dp),
         ) {
             item(key = "hero", contentType = "hero") {
@@ -237,15 +242,6 @@ fun PlaylistScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        // extend_color_gradient：下半部 250dp 透明→bgColor
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, bgColor),
-                                    ),
-                                ),
-                        )
                         // legibility_gradient：顶部 120dp 压暗，保状态栏/浮动按钮可读
                         Box(
                             Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
@@ -256,6 +252,18 @@ fun PlaylistScreen(
                                 ),
                         )
                     }
+                    // extend_color_gradient：250dp 透明→底色，置于视差层外不随其淡出，
+                    // 封面底部融进整页底色，与按钮行/列表无硬切
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.55f to bgColor.copy(alpha = 0.55f),
+                                    1f to bgColor,
+                                ),
+                            ),
+                    )
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)
                             .graphicsLayer {
@@ -300,7 +308,7 @@ fun PlaylistScreen(
                         shape = CircleShape,
                         role = GlassRole.Card,
                         tint = bgColor,
-                        haloScale = 0f,
+                        haloScale = 1f,
                         pressScale = 0.08f,
                         onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
                     ) {
@@ -332,7 +340,7 @@ fun PlaylistScreen(
                         shape = CircleShape,
                         role = GlassRole.Card,
                         tint = bgColor,
-                        haloScale = 0f,
+                        haloScale = 1f,
                         pressScale = 0.08f,
                         onClick = { toggleSavePlaylist() },
                     ) {
@@ -380,7 +388,7 @@ fun PlaylistScreen(
                                 Text(playlistError!!, color = inkSecondary, fontSize = 13.sp)
                                 GlassSurface(
                                     shape = CircleShape, role = GlassRole.Card, tint = bgColor,
-                                    haloScale = 0f, onClick = { viewModel.openPlaylist(playlist) },
+                                    haloScale = 1f, onClick = { viewModel.openPlaylist(playlist) },
                                 ) {
                                     Text(
                                         "重试", color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -482,7 +490,7 @@ fun PlaylistScreen(
                                         role = GlassRole.Popover,
                                         sampling = GlassSampling.Chrome,
                                         tint = bgColor,
-                                        haloScale = 0.35f,
+                                        haloScale = 0.8f,
                                     ) {
                                         Column(Modifier.padding(8.dp)) {
                                             MenuRow("下一首播放", ink) {
@@ -546,12 +554,21 @@ fun PlaylistScreen(
         // 播放胶囊从其下滚过不重叠成团（苹果 floating elements + extend color）
         Row(
             Modifier.fillMaxWidth()
-                .background(bgColor.copy(alpha = (headerProgress * 1.5f).coerceIn(0f, 1f)))
+                // 沉浸顶栏：无实色带，滚动后仅渐变罩（底色→透明）保标题可读
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            bgColor.copy(alpha = (headerProgress * 1.2f).coerceIn(0f, 0.92f)),
+                            bgColor.copy(alpha = (headerProgress * 0.55f).coerceIn(0f, 0.45f)),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, onBack)
+            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, playlistBackdrop, onBack)
             Text(
                 playlist.name,
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -560,10 +577,10 @@ fun PlaylistScreen(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                     .graphicsLayer { alpha = topBarTitleAlpha },
             )
-            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor) { sharePlaylist() }
+            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor, playlistBackdrop) { sharePlaylist() }
             Spacer(Modifier.size(10.dp))
             Box {
-                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor) { showMenu = !showMenu }
+                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor, playlistBackdrop) { showMenu = !showMenu }
                 // 绝对定位浮层：锚定 ⋯ 按钮下方展开，顶部按钮纹丝不动；
                 // 真玻璃 Popover 材质 + 主题染色，文字用 ink 保证对比
                 if (showMenu) {
@@ -588,7 +605,7 @@ fun PlaylistScreen(
                                 role = GlassRole.Popover,
                                 sampling = GlassSampling.Chrome,
                                 tint = bgColor,
-                                haloScale = 0.35f,
+                                haloScale = 0.8f,
                             ) {
                                 Column(Modifier.padding(8.dp)) {
                                     MenuRow("播放全部", ink) {
@@ -626,14 +643,17 @@ private fun TopCircleButton(
     description: String,
     tint: Color,
     theme: Color,
+    backdrop: Backdrop,
     onClick: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.size(46.dp),
         shape = CircleShape,
         role = GlassRole.Card,
+        // 采兄弟列表层，透出头图真玻璃；tint 已降至 0.08 不再实心
+        backdropOverride = backdrop,
         tint = theme,
-        haloScale = 0f,
+        haloScale = 1f,
         pressScale = 0.09f,
         onClick = onClick,
     ) {
