@@ -58,6 +58,7 @@ import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.horizontalBleed
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.playlist.playlistMorphSource
 import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
@@ -326,7 +327,7 @@ private fun PlaylistCard(
     }
     Column(modifier = modifier.width(156.dp).clickable(onClick = onClick)) {
         Box(
-            Modifier.size(156.dp).clip(RoundedCornerShape(24.dp))
+            Modifier.size(156.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(24.dp))
                 .background(onGlassColor().copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,
         ) {

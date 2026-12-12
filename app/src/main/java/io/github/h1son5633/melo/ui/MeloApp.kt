@@ -97,6 +97,7 @@ import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 import io.github.h1son5633.melo.ui.browse.BrowseScreen
 import io.github.h1son5633.melo.ui.home.HomeScreen
 import io.github.h1son5633.melo.ui.library.LibraryScreen
+import io.github.h1son5633.melo.ui.playlist.PlaylistMorphOrigin
 import io.github.h1son5633.melo.ui.playlist.PlaylistScreen
 import io.github.h1son5633.melo.ui.player.NowPlayingScreen
 import io.github.h1son5633.melo.ui.search.SearchScreen
@@ -145,6 +146,29 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
         }
     }
+    // 歌单卡封面 morph（松果 ReferenceCardMorph 等效）
+    val playlistMorph = remember { Animatable(0f) }
+    var playlistClosing by remember { mutableStateOf(false) }
+    fun openPlaylist(playlist: PlaylistSummary) {
+        PlaylistMorphOrigin.capture(playlist)
+        playlistClosing = false
+        openPlaylist(playlist)
+    }
+    fun closePlaylist() {
+        if (playlistClosing) return
+        playlistClosing = true
+        scope.launch {
+            playlistMorph.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 340f))
+            openedPlaylist = null
+            playlistClosing = false
+        }
+    }
+    LaunchedEffect(openedPlaylist) {
+        if (openedPlaylist != null && !playlistClosing) {
+            playlistMorph.snapTo(0f)
+            playlistMorph.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 340f))
+        }
+    }
     var showAuth by rememberSaveable { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
@@ -175,7 +199,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
 
     BackHandler(enabled = showAuth) { showAuth = false }
     BackHandler(enabled = showPlayer && !showAuth) { showPlayer = false }
-    BackHandler(enabled = openedPlaylist != null && !showPlayer && !showAuth) { openedPlaylist = null }
+    BackHandler(enabled = openedPlaylist != null && !showPlayer && !showAuth) { closePlaylist() }
     BackHandler(enabled = showSettings && openedPlaylist == null && !showPlayer && !showAuth) {
         showSettings = false
     }
@@ -238,8 +262,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onOpenPlaylist = { playlist ->
-                                viewModel.openPlaylist(playlist)
-                                openedPlaylist = playlist
+                                openPlaylist(playlist)
                             },
                             onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
@@ -249,8 +272,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onOpenPlaylist = { playlist ->
-                                viewModel.openPlaylist(playlist)
-                                openedPlaylist = playlist
+                                openPlaylist(playlist)
                             },
                             onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
@@ -271,8 +293,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onOpenPlaylist = { playlist ->
-                                viewModel.openPlaylist(playlist)
-                                openedPlaylist = playlist
+                                openPlaylist(playlist)
                             },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
@@ -314,10 +335,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 // 歌单页
                 AnimatedVisibility(
                     visible = openedPlaylist != null,
-                    enter = fadeIn(tween(240)) + slideInVertically(
-                        spring(dampingRatio = 0.88f, stiffness = 340f),
-                    ) { it / 8 },
-                    exit = fadeOut(tween(200)) + slideOutVertically(tween(260)) { it / 10 },
+                    enter = fadeIn(tween(300)),
+                    exit = fadeOut(tween(200)),
                 ) {
                     val playlist = openedPlaylist
                     if (playlist != null) {
@@ -325,7 +344,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             PlaylistScreen(
                                 viewModel = viewModel,
                                 playlist = playlist,
-                                onBack = { openedPlaylist = null },
+                                onBack = { closePlaylist() },
                                 onThemeColor = { playlistTheme = it },
                                 onPlay = { tracks, index -> player.playQueue(tracks, index) },
                                 onPlayNext = { player.playNext(it) },
@@ -335,6 +354,39 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             )
                         }
                     }
+                }
+            }
+
+            // 歌单封面飞行层：源卡 bounds → 头图全幅（宽×宽/0.78），圆角 24→0
+            val plSrc = PlaylistMorphOrigin.origin
+            val plCover = openedPlaylist?.coverUrl ?: PlaylistMorphOrigin.coverUrl
+            if (openedPlaylist != null && plSrc != null && plCover != null &&
+                (playlistMorph.value < 0.99f || playlistClosing)
+            ) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val density = LocalDensity.current
+                    val p = playlistMorph.value.coerceIn(0f, 1f)
+                    val targetW = with(density) { maxWidth.toPx() }
+                    val targetH = targetW / 0.78f
+                    val wPx = lerp(plSrc.width, targetW, p)
+                    val hPx = lerp(plSrc.height, targetH, p)
+                    AsyncImage(
+                        model = plCover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    lerp(plSrc.left, 0f, p).toInt(),
+                                    lerp(plSrc.top, 0f, p).toInt(),
+                                )
+                            }
+                            .size(
+                                width = with(density) { wPx.toDp() },
+                                height = with(density) { hPx.toDp() },
+                            )
+                            .clip(RoundedCornerShape(lerp(24f, 0f, p).dp)),
+                    )
                 }
             }
 

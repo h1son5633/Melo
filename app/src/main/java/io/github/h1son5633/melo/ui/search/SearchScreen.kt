@@ -59,6 +59,7 @@ import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
 import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
+import io.github.h1son5633.melo.ui.playlist.playlistMorphSource
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -213,7 +214,7 @@ fun SearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
-                                Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+                                Modifier.size(56.dp).playlistMorphSource(playlist).clip(RoundedCornerShape(14.dp))
                                     .background(onGlassColor().copy(alpha = 0.08f)),
                                 contentAlignment = Alignment.Center,
                             ) {

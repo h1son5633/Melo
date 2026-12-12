@@ -53,6 +53,7 @@ import io.github.h1son5633.melo.ui.glass.onGlassColor
 import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 import io.github.h1son5633.melo.ui.home.SectionTitle
+import io.github.h1son5633.melo.ui.playlist.playlistMorphSource
 
 /**
  * 浏览（Apple Music 四 tab 之一）：用现有音源首页数据撑起——
@@ -225,7 +226,7 @@ private fun BrowsePlaylistCard(
 ) {
     Column(modifier = modifier.clickable(onClick = onClick)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f)
+            Modifier.fillMaxWidth().aspectRatio(1f).playlistMorphSource(playlist)
                 .clip(RoundedCornerShape(24.dp))
                 .background(onGlassColor().copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center,

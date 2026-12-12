@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import io.github.h1son5633.melo.data.model.PlaylistSummary
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
+import io.github.h1son5633.melo.ui.playlist.playlistMorphSource
 import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassDialog
 import io.github.h1son5633.melo.ui.glass.GlassRole
@@ -175,7 +176,7 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Box(
-                                    Modifier.size(52.dp).background(
+                                    Modifier.size(52.dp).playlistMorphSource(pl).background(
                                         onGlassColor().copy(alpha = 0.08f),
                                         RoundedCornerShape(10.dp),
                                     ),

@@ -2,6 +2,8 @@ package io.github.h1son5633.melo.source.netease
 
 import io.github.h1son5633.melo.data.local.SessionStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -26,14 +28,18 @@ class NeteaseEapi(
     // deviceId 持久化固定一个：每次启动随机生成更像异常设备，易触发风控
     @Volatile private var cachedDeviceId: String? = null
 
+    private val deviceIdMutex = Mutex()
     private suspend fun deviceId(): String {
         cachedDeviceId?.let { return it }
-        val saved = store.getPlain(DEVICE_ID_KEY)?.takeIf { it.isNotBlank() }
-        val id = saved ?: ("melo_" + UUID.randomUUID().toString().replace("-", "")).also {
-            store.putPlain(DEVICE_ID_KEY, it)
+        return deviceIdMutex.withLock {
+            cachedDeviceId?.let { return@withLock it }
+            val saved = store.getPlain(DEVICE_ID_KEY)?.takeIf { it.isNotBlank() }
+            val id = saved ?: ("melo_" + UUID.randomUUID().toString().replace("-", "")).also {
+                store.putPlain(DEVICE_ID_KEY, it)
+            }
+            cachedDeviceId = id
+            id
         }
-        cachedDeviceId = id
-        return id
     }
 
     private fun cookieMap(): Map<String, String> =

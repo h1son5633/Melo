@@ -321,7 +321,7 @@ fun MeloBackgroundArt(modifier: Modifier = Modifier, artworkUrl: String? = null)
     ) {
         if (artworkUrl != null) {
             AsyncImage(
-                model = artworkUrl,
+                model = artworkUrl.replaceFirst("http://", "https://"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -450,7 +450,7 @@ fun Modifier.entrance(index: Int = 0, key: Any? = null): Modifier {
     val seen = remember(key) { key != null && key in entranceSeen }
     val progress = remember(key) { Animatable(if (env.reduceMotion || seen) 1f else 0f) }
     LaunchedEffect(key) {
-        if (key != null) entranceSeen.add(key)
+        if (key != null) { if (entranceSeen.size > 500) entranceSeen.clear(); entranceSeen.add(key) }
         if (env.reduceMotion || seen) {
             progress.snapTo(1f)
         } else if (progress.value < 1f) {
