@@ -308,7 +308,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
             val head = Regex("^\\[(\\d+),\\d+]").find(line) ?: return@mapNotNull null
             val t = head.groupValues[1].toLongOrNull() ?: return@mapNotNull null
             val text = line.substring(head.value.length)
-                .replace(Regex("\\(\\d+,\\d+,\\d+\)"), "")
+                .replace(Regex("""\(\d+,\d+,\d+\)"""), "")
             val mm = (t / 60000).toString().padStart(2, '0')
             val ss = ((t % 60000) / 1000).toString().padStart(2, '0')
             val xx = ((t % 1000) / 10).toString().padStart(2, '0')
