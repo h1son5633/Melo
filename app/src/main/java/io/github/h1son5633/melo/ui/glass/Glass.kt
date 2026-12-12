@@ -280,7 +280,10 @@ fun Modifier.meloGlass(
                     lens((r.bevelDp * haloScale * t).dp.toPx(), (r.refractionDp * haloScale * t).dp.toPx())
                 }
             },
-            highlight = {
+            // 松果 Lens：rimStrength=0 且 Ambient 高光只给非 Lens 兜底；
+            // 给透镜加环境 rim 会读成凹坑边缘，故 Lens 不画 highlight，
+            // 凸起感由下方 dome 渐变 + 外侧投影（outlineShadow）给。
+            highlight = if (role == GlassRole.Lens) null else {
                 Highlight(
                     width = 1.2.dp,
                     blurRadius = 0.65.dp,
@@ -299,6 +302,18 @@ fun Modifier.meloGlass(
                     drawRect(
                         if (dark) Color.White.copy(alpha = 0.010f)
                         else Color.Black.copy(alpha = 0.035f),
+                    )
+                }
+                if (role == GlassRole.Lens) {
+                    // 凸透镜包裹：上半 dome 高光、下缘轻压暗，中心透亮（松果 magnification 0.022 的凸起读法）
+                    drawRect(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (dark) 0.14f else 0.20f),
+                                Color.White.copy(alpha = 0f),
+                                Color.Black.copy(alpha = if (dark) 0.02f else 0.045f),
+                            ),
+                        ),
                     )
                 }
                 if (role == GlassRole.ContentCard) {

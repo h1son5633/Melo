@@ -223,7 +223,10 @@ fun BottomNavigationCapsule(
                             shape = CircleShape,
                             role = GlassRole.Lens,
                             sampling = GlassSampling.Chrome,
-                            thickness = { 0.63f + 0.88f * pressAnim.value },
+                            // 静息厚度 1（松果 SelectionOptics 全量 bevel7/refraction5），
+                            // 按下加深；外侧投影让透镜凸起包裹而非凹坑
+                            thickness = { 1f + 0.5f * pressAnim.value },
+                            outlineStrength = 1f,
                         ),
                 )
 
