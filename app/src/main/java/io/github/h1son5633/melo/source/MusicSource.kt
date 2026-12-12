@@ -11,6 +11,13 @@ enum class QrStatus { WAITING, SCANNED, EXPIRED, SUCCESS }
 
 data class QrChallenge(val key: String, val content: String)
 
+/** 登录接口结果：失败必须带具体原因（接口 code/message），不许只给笼统失败。 */
+data class AuthResult(
+    val success: Boolean,
+    val code: Int? = null,
+    val message: String,
+)
+
 data class HomeFeed(val dailyTracks: List<Track>, val playlists: List<PlaylistSummary>)
 
 /**
@@ -29,8 +36,10 @@ interface MusicSource {
 
     suspend fun beginQrLogin(): QrChallenge?
     suspend fun pollQrLogin(key: String): QrStatus
-    suspend fun sendSmsCode(phone: String): Boolean = false
-    suspend fun loginWithSms(phone: String, code: String): Boolean = false
+    suspend fun sendSmsCode(phone: String): AuthResult =
+        AuthResult(false, null, "$displayName 不支持验证码登录，请用网页登录")
+    suspend fun loginWithSms(phone: String, code: String): AuthResult =
+        AuthResult(false, null, "$displayName 不支持验证码登录，请用网页登录")
     /** WebView 登录结束后用其 cookie 刷新会话。 */
     suspend fun importWebCookies(cookieHeader: String) {}
 

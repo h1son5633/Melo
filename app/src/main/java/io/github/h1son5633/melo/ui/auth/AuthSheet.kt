@@ -70,9 +70,11 @@ fun AuthSheetContent(
     var tab by remember { mutableStateOf(0) }
     var smsCode by remember { mutableStateOf("") }
 
-    LaunchedEffect(auth.qrStatus) {
-        if (auth.qrStatus == QrStatus.SUCCESS) {
+    // 任一登录路径成功（扫码/验证码/网页）都自动关弹层
+    LaunchedEffect(auth.loggedIn) {
+        if (auth.loggedIn) {
             kotlinx.coroutines.delay(650)
+            viewModel.consumeLoggedIn()
             onClose?.invoke()
         }
     }
@@ -186,7 +188,8 @@ fun AuthSheetContent(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AuthTextField(
-                                    value = smsCode, onValueChange = { smsCode = it },
+                                    value = smsCode,
+                                    onValueChange = { smsCode = it.filter { c -> c.isDigit() }.take(6) },
                                     placeholder = "验证码", modifier = Modifier.weight(1f),
                                 )
                                 GlassSurface(
@@ -194,8 +197,15 @@ fun AuthSheetContent(
                                     onClick = { viewModel.sendSms() },
                                 ) {
                                     Text(
-                                        if (auth.smsSent) "重新发送" else "发送验证码",
-                                        color = onGlassColor(), fontSize = 14.sp,
+                                        when {
+                                            auth.smsCountdown > 0 -> "${auth.smsCountdown} 秒后重发"
+                                            auth.smsSent -> "重新发送"
+                                            else -> "发送验证码"
+                                        },
+                                        color = onGlassColor().copy(
+                                            alpha = if (auth.smsCountdown > 0 || auth.busy) 0.45f else 1f,
+                                        ),
+                                        fontSize = 14.sp,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
                                     )
                                 }
@@ -294,6 +304,9 @@ private fun AuthTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+            ),
             textStyle = TextStyle(color = onGlassColor(), fontSize = 16.sp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             decorationBox = { inner ->

@@ -35,7 +35,7 @@ class KugouSource(store: SessionStore) : MusicSource {
 
     override suspend fun sessionStatus(): SessionStatus {
         jar.ensureLoaded()
-        return if (jar.hasCookie("KuGoo") || jar.hasCookie("kg_mid") && jar.hasCookie("userid")) {
+        return if (jar.hasCookie("KuGoo") || (jar.hasCookie("kg_mid") && jar.hasCookie("userid"))) {
             SessionStatus.AUTHENTICATED
         } else SessionStatus.GUEST
     }
@@ -59,19 +59,21 @@ class KugouSource(store: SessionStore) : MusicSource {
     override suspend fun pollQrLogin(key: String) = io.github.h1son5633.melo.source.QrStatus.EXPIRED
 
     override suspend fun importWebCookies(cookieHeader: String) {
-        cookieHeader.split(";").map { it.trim() }.forEach { pair ->
+        jar.ensureLoaded()
+        val url = okhttp3.HttpUrl.Builder().scheme("https").host("www.kugou.com").build()
+        val cookies = cookieHeader.split(";").mapNotNull { part ->
+            val pair = part.trim()
             val idx = pair.indexOf('=')
-            if (idx > 0) {
-                val url = okhttp3.HttpUrl.Builder().scheme("https").host("www.kugou.com").build()
-                jar.saveFromResponse(
-                    url,
-                    listOf(
-                        okhttp3.Cookie.Builder().name(pair.take(idx)).value(pair.substring(idx + 1))
-                            .domain("kugou.com").path("/").build(),
-                    ),
-                )
-            }
+            if (idx <= 0) return@mapNotNull null
+            val name = pair.take(idx).trim()
+            val value = pair.substring(idx + 1).trim()
+            if (name.isBlank() || value.isBlank()) return@mapNotNull null
+            runCatching {
+                okhttp3.Cookie.Builder().name(name).value(value)
+                    .domain("kugou.com").path("/").build()
+            }.getOrNull()
         }
+        if (cookies.isNotEmpty()) jar.saveFromResponse(url, cookies)
     }
 
     override suspend fun homeFeed(): HomeFeed {
@@ -145,7 +147,15 @@ class KugouSource(store: SessionStore) : MusicSource {
             "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=$hash",
         )
         val url = json.optString("url")
-        if (url.isBlank()) throw PlaybackPermissionException("当前账号无此曲目的播放权限")
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            throw PlaybackPermissionException(
+                if (sessionStatus() != SessionStatus.AUTHENTICATED) {
+                    "未登录或无播放权限，登录后试试"
+                } else {
+                    "当前账号无此曲目的播放权限"
+                },
+            )
+        }
         return PlaybackAddress(
             url = url,
             headers = mapOf("Referer" to "https://www.kugou.com/"),

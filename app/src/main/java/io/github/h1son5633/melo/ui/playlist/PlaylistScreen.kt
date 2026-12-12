@@ -63,9 +63,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.palette.graphics.Palette
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -122,8 +119,8 @@ fun PlaylistScreen(
     }
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    // 兄弟采样：列表层与顶部按钮行同级，顶钮采列表（含头图）透出封面，不自采样
-    val playlistBackdrop = rememberLayerBackdrop()
+    // 不再嵌套全屏 playlistBackdrop 录制：sceneBackdrop 已包住整场景，
+    // 再全屏录制一层 + hero 大模糊极易 GPU 内存/渲染卡退。顶钮改采背景层。
     var showMenu by remember { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
@@ -201,7 +198,7 @@ fun PlaylistScreen(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().layerBackdrop(playlistBackdrop),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 196.dp),
         ) {
             item(key = "hero", contentType = "hero") {
@@ -221,19 +218,26 @@ fun PlaylistScreen(
                         },
                     ) {
                         if (playlist.coverUrl != null) {
-                            // 动态封面层：放大模糊的封面铺底
+                            // 模糊铺底层用小图 + 降级模糊：全尺寸图 + 48dp 全屏 blur
+                            // 与嵌套 backdrop 叠加极易 GPU 内存卡退
                             AsyncImage(
-                                model = playlist.coverUrl,
+                                model = remember(playlist.coverUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(coverThumb(playlist.coverUrl, 200))
+                                        .size(200, 200)
+                                        .build()
+                                },
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
-                                    .graphicsLayer { scaleX = 1.35f; scaleY = 1.35f }
-                                    .blur(48.dp),
+                                    .graphicsLayer { scaleX = 1.15f; scaleY = 1.15f }
+                                    .blur(24.dp),
                             )
                             AsyncImage(
                                 model = remember(playlist.coverUrl) {
                                     ImageRequest.Builder(context)
-                                        .data(playlist.coverUrl)
+                                        .data(coverThumb(playlist.coverUrl, 800))
+                                        .size(800, 800)
                                         .crossfade(420)
                                         .build()
                                 },
@@ -424,11 +428,7 @@ fun PlaylistScreen(
                             if (track.artworkUrl != null) {
                                 AsyncImage(
                                     // 网易云图片 CDN 缩略图参数，小图快载；失败露出占位图标
-                                    if (track.artworkUrl.contains("music.126.net")) {
-                                        track.artworkUrl + "?param=120y120"
-                                    } else {
-                                        track.artworkUrl
-                                    },
+                                    coverThumb(track.artworkUrl, 120),
                                     null, contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp),
                                 )
@@ -567,7 +567,7 @@ fun PlaylistScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, playlistBackdrop, onBack)
+            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, onBack)
             Text(
                 playlist.name,
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -576,10 +576,10 @@ fun PlaylistScreen(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                     .graphicsLayer { alpha = topBarTitleAlpha },
             )
-            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor, playlistBackdrop) { sharePlaylist() }
+            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor) { sharePlaylist() }
             Spacer(Modifier.size(10.dp))
             Box {
-                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor, playlistBackdrop) { showMenu = !showMenu }
+                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor) { showMenu = !showMenu }
                 // 绝对定位浮层：锚定 ⋯ 按钮下方展开，顶部按钮纹丝不动；
                 // 真玻璃 Popover 材质 + 主题染色，文字用 ink 保证对比
                 if (showMenu) {
@@ -642,15 +642,14 @@ private fun TopCircleButton(
     description: String,
     tint: Color,
     theme: Color,
-    backdrop: Backdrop,
     onClick: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.size(46.dp),
         shape = CircleShape,
         role = GlassRole.Card,
-        // 采兄弟列表层，透出头图真玻璃；tint 已降至 0.08 不再实心
-        backdropOverride = backdrop,
+        // 采背景层（封面氛围），不再嵌套全屏录制；tint 0.08 松果量级
+        sampling = GlassSampling.Page,
         tint = theme,
         haloScale = 1f,
         pressScale = 0.09f,
@@ -670,6 +669,16 @@ private fun MenuRow(label: String, ink: Color, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
+}
+
+/** 网易云封面缩略参数，避免 hero 全尺寸解码 OOM；非网易云图原样返回并升 https。 */
+private fun coverThumb(url: String, size: Int): String {
+    val https = url.replaceFirst("http://", "https://")
+    return if (https.contains("music.126.net") && !https.contains("param=")) {
+        https + (if (https.contains("?")) "&" else "?") + "param=${size}y$size"
+    } else {
+        https
+    }
 }
 
 private fun darken(color: Color, factor: Float): Color = Color(

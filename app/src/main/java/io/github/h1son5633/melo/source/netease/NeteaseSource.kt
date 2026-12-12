@@ -13,6 +13,7 @@ import io.github.h1son5633.melo.data.remote.PersistentCookieJar
 import io.github.h1son5633.melo.data.remote.getJson
 import io.github.h1son5633.melo.data.remote.httpClient
 import io.github.h1son5633.melo.data.remote.postFormJson
+import io.github.h1son5633.melo.source.AuthResult
 import io.github.h1son5633.melo.source.HomeFeed
 import io.github.h1son5633.melo.source.MusicSource
 import io.github.h1son5633.melo.source.QrChallenge
@@ -65,7 +66,10 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         val uid = profile.optLong("userId", 0L)
         if (uid == 0L) return null
         cachedUserId = uid.toString()
-        return AccountInfo(uid.toString(), profile.optString("nickname"), profile.optString("avatarUrl").ifBlank { null })
+        // 头像 picUrl 可能是 http 明文，会被 Android 拦截导致账号圆空白，升 https
+        val avatar = profile.optString("avatarUrl").ifBlank { null }
+            ?.replaceFirst("http://", "https://")
+        return AccountInfo(uid.toString(), profile.optString("nickname"), avatar)
     }
 
     override suspend fun logout() { jar.clear() }
@@ -95,38 +99,70 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         }
     }
 
-    override suspend fun sendSmsCode(phone: String): Boolean {
+    override suspend fun sendSmsCode(phone: String): AuthResult {
         ready()
-        val json = client.getJson(
-            "https://music.163.com/api/sms/captcha/sent?phone=${Uri.encode(phone)}&ctcode=86",
+        // 对齐 MusicOne 已验证路线：EAPI /api/sms/captcha/sent，参数 cellphone+ctcode
+        val (http, json) = eapi.postSms(
+            "/api/sms/captcha/sent",
+            JSONObject().put("cellphone", phone).put("ctcode", "86"),
         )
-        return json.optInt("code") == 200
+        return authResult(http, json, "验证码已发送")
     }
 
-    override suspend fun loginWithSms(phone: String, code: String): Boolean {
+    override suspend fun loginWithSms(phone: String, code: String): AuthResult {
         ready()
-        val json = client.getJson(
-            "https://music.163.com/api/login/cellphone?phone=${Uri.encode(phone)}" +
-                "&captcha=${Uri.encode(code)}&ctcode=86",
+        // EAPI /api/w/login/cellphone：phone+countrycode+captcha+type=1+remember
+        val (http, json) = eapi.postSms(
+            "/api/w/login/cellphone",
+            JSONObject().put("phone", phone).put("countrycode", "86")
+                .put("captcha", code).put("type", 1).put("remember", true),
         )
-        return json.optInt("code") == 200 && jar.hasCookie("MUSIC_U")
+        // 凭证可能在响应体 cookie 字段（Set-Cookie 由罐自动收走，两路合并）
+        json.optString("cookie").ifBlank { null }?.let { importWebCookies(it) }
+        val result = authResult(http, json, "登录成功")
+        if (!result.success) return result
+        if (!jar.hasCookie("MUSIC_U")) {
+            return AuthResult(false, json.optInt("code"), "网易云没有返回有效登录凭据，请重试或用网页登录")
+        }
+        // 成功必须账号接口验过才算，避免假登录（主页仍显示未登录）
+        if (account() == null) {
+            return AuthResult(false, json.optInt("code"), "登录凭据未通过账号校验，请重试或用网页登录")
+        }
+        return result
+    }
+
+    /** 接口 code/message 原样透传，界面显示具体失败原因。 */
+    private fun authResult(http: Int, json: JSONObject, okMessage: String): AuthResult {
+        val code = json.optInt("code", http)
+        val serverMessage = json.optString("message").ifBlank { json.optString("msg") }
+        return if (code == 200) {
+            AuthResult(true, code, serverMessage.ifBlank { okMessage })
+        } else {
+            AuthResult(
+                false, code,
+                serverMessage.ifBlank { "网易云请求失败" } + "（code=$code）",
+            )
+        }
     }
 
     override suspend fun importWebCookies(cookieHeader: String) {
+        ready()
         // WebView 登录完成后把 cookie 头写入本源的罐（后续请求由 OkHttp 罐统一携带）。
-        cookieHeader.split(";").map { it.trim() }.forEach { pair ->
+        // 单个 cookie 值含非法字符时跳过它，不能让整批导入失败被上层吞掉。
+        val url = okhttp3.HttpUrl.Builder().scheme("https").host("music.163.com").build()
+        val cookies = cookieHeader.split(";").mapNotNull { part ->
+            val pair = part.trim()
             val idx = pair.indexOf('=')
-            if (idx > 0) {
-                val url = okhttp3.HttpUrl.Builder().scheme("https").host("music.163.com").build()
-                jar.saveFromResponse(
-                    url,
-                    listOf(
-                        okhttp3.Cookie.Builder().name(pair.take(idx)).value(pair.substring(idx + 1))
-                            .domain("music.163.com").path("/").build(),
-                    ),
-                )
-            }
+            if (idx <= 0) return@mapNotNull null
+            val name = pair.take(idx).trim()
+            val value = pair.substring(idx + 1).trim()
+            if (name.isBlank() || value.isBlank()) return@mapNotNull null
+            runCatching {
+                okhttp3.Cookie.Builder().name(name).value(value)
+                    .domain("music.163.com").path("/").build()
+            }.getOrNull()
         }
+        if (cookies.isNotEmpty()) jar.saveFromResponse(url, cookies)
     }
 
     override suspend fun homeFeed(): HomeFeed {
@@ -215,15 +251,17 @@ class NeteaseSource(store: SessionStore) : MusicSource {
 
     override suspend fun resolve(track: Track, quality: String): PlaybackAddress {
         ready()
-        // 松果同款：player/url/v1 + level 音质（旧 br 版拿不到账号音质协商）
+        // 松果同款：player/url/v1 + level 音质，encodeType 默认 aac、lossless 才 flac
         val levels = when (quality) {
             "lossless" -> listOf("lossless", "exhigh", "standard")
             "high" -> listOf("exhigh", "standard")
             else -> listOf("standard")
         }
         val headers = mapOf("Referer" to "https://music.163.com/")
-        val outer = "https://music.163.com/song/media/outer/url?id=${track.remoteId}.mp3"
-        var sawItem = false
+        val candidates = mutableListOf<String>()
+        var trialCandidate: String? = null
+        var expiresAt = System.currentTimeMillis() + 18 * 60_000L
+        var sawResponse = false
         for (level in levels) {
             val json = runCatching {
                 client.postFormJson(
@@ -231,38 +269,74 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                     mapOf(
                         "ids" to "[${track.remoteId}]",
                         "level" to level,
-                        "encodeType" to "flac",
+                        "encodeType" to if (level == "lossless") "flac" else "aac",
                     ),
                 )
             }.getOrNull() ?: continue
+            sawResponse = true
+            if (json.optInt("code", -1) != 200) continue
             val item = json.optJSONArray("data")?.optJSONObject(0) ?: continue
-            sawItem = true
-            val url = item.optString("url")
-            if (url.isBlank()) continue
+            if (item.optInt("code", 200) != 200) continue
+            val url = item.optString("url").takeIf {
+                it.startsWith("https://") || it.startsWith("http://")
+            } ?: continue
             val expiSec = item.optLong("expi", 0L)
-            val expiresAt = if (expiSec > 0) {
-                System.currentTimeMillis() + expiSec * 1000L
-            } else {
-                System.currentTimeMillis() + 18 * 60_000L
+            if (expiSec > 0) expiresAt = System.currentTimeMillis() + expiSec * 1000L
+            // 试听片段只作最后兜底，优先继续找完整流
+            if (!item.isNull("freeTrialInfo") && item.optJSONObject("freeTrialInfo") != null) {
+                if (trialCandidate == null) trialCandidate = url
+            } else if (url !in candidates) {
+                candidates += url
+                break
             }
+        }
+        val outer = validateOuterUrl(track.remoteId)
+        val main = candidates.firstOrNull() ?: trialCandidate ?: outer
+        if (main != null) {
+            val alternatives = (candidates.drop(1) + listOfNotNull(trialCandidate, outer))
+                .filter { it != main }.distinct()
             return PlaybackAddress(
-                url = url,
+                url = main,
                 headers = headers,
-                alternatives = listOf(outer),
+                alternatives = alternatives,
                 cacheIdentity = track.stableId,
                 expiresAtEpochMs = expiresAt,
             )
         }
-        if (!sawItem) {
-            return PlaybackAddress(
-                url = outer,
-                headers = headers,
-                cacheIdentity = track.stableId,
-                expiresAtEpochMs = System.currentTimeMillis() + 18 * 60_000L,
-            )
+        // url=null/code=404 等无权限情形：明确中文引导，禁止把 outer 非音频内容喂给播放器
+        if (!jar.hasCookie("MUSIC_U")) {
+            throw PlaybackPermissionException("未登录或无播放权限，登录后试试")
+        }
+        if (!sawResponse) {
+            throw PlaybackPermissionException("播放地址获取失败，检查网络后重试")
         }
         throw PlaybackPermissionException("当前账号无此曲目的播放权限")
     }
+
+    /**
+     * outer/url 回退前验证可用性：Range 请求确认状态与音频 Content-Type，
+     * 返回重定向后的真实地址；非音频（如错误页）返回 null，杜绝 extractor 报错。
+     */
+    private suspend fun validateOuterUrl(remoteId: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val request = okhttp3.Request.Builder()
+                    .url("https://music.163.com/song/media/outer/url?id=$remoteId.mp3")
+                    .header("Referer", "https://music.163.com/")
+                    .header("Range", "bytes=0-1")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val type = response.header("Content-Type").orEmpty().lowercase()
+                    val audio = type.startsWith("audio/") ||
+                        type.contains("octet-stream") || type.contains("mpeg")
+                    if ((response.code == 200 || response.code == 206) && audio) {
+                        response.request.url.toString()
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+        }
 
     override suspend fun setPlaylistSaved(playlist: PlaylistSummary, save: Boolean): Boolean {
         ready()

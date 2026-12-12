@@ -150,10 +150,12 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     // 歌单卡封面 morph（松果 ReferenceCardMorph 等效）
     val playlistMorph = remember { Animatable(0f) }
     var playlistClosing by remember { mutableStateOf(false) }
-    fun openPlaylist(playlist: PlaylistSummary) {
+    fun openPlaylistUi(playlist: PlaylistSummary) {
+        // 注意：这里曾误写成递归调用自身，点歌单即栈溢出卡退（v0.2.5 真因）
         PlaylistMorphOrigin.capture(playlist)
         playlistClosing = false
-        openPlaylist(playlist)
+        openedPlaylist = playlist
+        viewModel.openPlaylist(playlist)
     }
     fun closePlaylist() {
         if (playlistClosing) return
@@ -261,9 +263,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         0 -> HomeScreen(
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            onOpenPlaylist = { playlist ->
-                                openPlaylist(playlist)
-                            },
+                            onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
                             onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
@@ -271,9 +271,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         1 -> BrowseScreen(
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            onOpenPlaylist = { playlist ->
-                                openPlaylist(playlist)
-                            },
+                            onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
                             onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
@@ -282,19 +280,14 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onSettingsClick = { showSettings = true },
-                            onOpenPlaylist = { playlist ->
-                                openedPlaylist = playlist
-                                viewModel.openPlaylist(playlist)
-                            },
+                            onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
                         else -> SearchScreen(
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            onOpenPlaylist = { playlist ->
-                                openPlaylist(playlist)
-                            },
+                            onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
@@ -358,8 +351,20 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             }
 
             // 歌单封面飞行层：源卡 bounds → 头图全幅（宽×宽/0.78），圆角 24→0
-            val plSrc = PlaylistMorphOrigin.origin
-            val plCover = openedPlaylist?.coverUrl ?: PlaylistMorphOrigin.coverUrl
+            val plSrc = PlaylistMorphOrigin.origin?.takeIf {
+                it.width > 1f && it.height > 1f &&
+                    it.left.isFinite() && it.top.isFinite()
+            }
+            val plCover = (openedPlaylist?.coverUrl ?: PlaylistMorphOrigin.coverUrl)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { url ->
+                    val https = url.replaceFirst("http://", "https://")
+                    if (https.contains("music.126.net") && !https.contains("param=")) {
+                        https + (if (https.contains("?")) "&" else "?") + "param=800y800"
+                    } else {
+                        https
+                    }
+                }
             if (openedPlaylist != null && plSrc != null && plCover != null &&
                 (playlistMorph.value < 0.99f || playlistClosing)
             ) {
@@ -506,6 +511,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         playerState.message.orEmpty(),
                         color = onGlassColor(), fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     )
                 }

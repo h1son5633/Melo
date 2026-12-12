@@ -19,14 +19,22 @@ object PlaylistMorphOrigin {
         private set
 
     fun record(playlist: PlaylistSummary, bounds: Rect) {
+        if (!bounds.isValid()) return
         if (boundsByKey.size > 200) boundsByKey.clear()
         boundsByKey[playlist.sourceId + ":" + playlist.remoteId] = bounds
     }
 
     fun capture(playlist: PlaylistSummary) {
+        // bounds 无效/缺失时跳过 morph 直接打开，绝不让飞行层用坏坐标布局
         origin = boundsByKey[playlist.sourceId + ":" + playlist.remoteId]
-        coverUrl = playlist.coverUrl
+            ?.takeIf { it.isValid() }
+        coverUrl = playlist.coverUrl?.takeIf { it.isNotBlank() }
     }
+
+    private fun Rect.isValid(): Boolean =
+        width > 1f && height > 1f &&
+            left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() &&
+            width < 10000f && height < 10000f
 }
 
 /** 挂在歌单卡封面容器上，持续记录其根坐标 bounds。 */

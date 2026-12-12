@@ -189,6 +189,21 @@ class PlayerController @Inject constructor(
         addressCache.clear()
         alternativeIndex.clear()
         _state.value = _state.value.copy(queue = tracks, currentIndex = startIndex, message = null)
+        // 未登录点歌明确引导（仍尝试匿名可播曲目，失败时错误条也会说明）
+        val first = tracks.getOrNull(startIndex)
+        if (first != null && first.sourceId != "local") {
+            scope.launch {
+                val status = runCatching {
+                    registry.get(first.sourceId).sessionStatus()
+                }.getOrNull()
+                if (status != null &&
+                    status != io.github.h1son5633.melo.data.model.SessionStatus.AUTHENTICATED &&
+                    _state.value.message == null
+                ) {
+                    _state.value = _state.value.copy(message = "未登录，部分歌曲可能无法播放，登录后试试")
+                }
+            }
+        }
         scope.launch { buildAndPlay(tracks, startIndex) }
     }
 
@@ -315,9 +330,11 @@ class PlayerController @Inject constructor(
             try {
                 registry.get(track.sourceId).resolve(track, _state.value.quality)
             } catch (e: PlaybackPermissionException) {
-                throw IOException(e.message ?: "当前账号无此曲目的播放权限", e)
+                throw IOException(e.message ?: "未登录或无播放权限，登录后试试", e)
             } catch (e: SessionExpiredException) {
                 throw IOException(e.message ?: "登录已过期", e)
+            } catch (e: Exception) {
+                throw IOException("播放地址获取失败，检查网络后重试", e)
             }
         }
         synchronized(addressCache) { addressCache[track.stableId] = address }
@@ -340,8 +357,34 @@ class PlayerController @Inject constructor(
             player.play()
             return
         }
-        val permission = error.cause is PlaybackPermissionException
-        onTrackFailed(if (permission) "当前账号无此曲目的播放权限" else error.cause?.message ?: "播放失败，已跳到下一首")
+        // 错误提示只给小条中文，禁止原始英文堆栈大泡泡盖封面
+        onTrackFailed(friendlyPlaybackMessage(error))
+    }
+
+    private fun friendlyPlaybackMessage(error: PlaybackException): String {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is PlaybackPermissionException) {
+                return cause.message?.takeIf { it.isNotBlank() }
+                    ?: "未登录或无播放权限，登录后试试"
+            }
+            if (cause is SessionExpiredException) return "登录已过期，请重新登录"
+            cause = cause.cause
+        }
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            -> "网络连接失败，检查网络后重试"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                "未登录或无播放权限，登录后试试"
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            -> "这首歌暂时无法播放，已跳到下一首"
+            else -> "播放失败，已跳到下一首"
+        }
     }
 
     private fun onTrackFailed(message: String) {

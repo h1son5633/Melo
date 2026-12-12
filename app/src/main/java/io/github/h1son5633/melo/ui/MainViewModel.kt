@@ -59,8 +59,12 @@ data class AuthUiState(
     val qrStatus: QrStatus? = null,
     val phone: String = "",
     val smsSent: Boolean = false,
+    /** 发送验证码冷却剩余秒数，>0 时禁止重复发送。 */
+    val smsCountdown: Int = 0,
     val message: String? = null,
     val busy: Boolean = false,
+    /** 登录成功事件：弹层据此自动关闭，主页已在拉推荐、账号圆已刷新头像。 */
+    val loggedIn: Boolean = false,
 )
 
 @HiltViewModel
@@ -221,6 +225,11 @@ class MainViewModel @Inject constructor(
     fun selectSource(id: String) {
         if (_sourceId.value == id) return
         _sourceId.value = id
+        // 切平台停掉旧平台扫码轮询，清掉旧二维码/提示，避免串台
+        qrJob?.cancel()
+        _auth.value = _auth.value.copy(
+            qr = null, qrStatus = null, message = null, busy = false, loggedIn = false,
+        )
         viewModelScope.launch { store.putPlain("source.current", id) }
         loadHome()
         refreshAccount()
@@ -280,13 +289,27 @@ class MainViewModel @Inject constructor(
     }
 
     fun refreshAccount() {
-        viewModelScope.launch {
-            _sessionStatus.value = runCatching { source.sessionStatus() }.getOrDefault(SessionStatus.GUEST)
-            _account.value = runCatching { source.account() }.getOrNull()
-            if (_sessionStatus.value == SessionStatus.AUTHENTICATED && _home.value.needsLogin) {
-                loadHome()
-            }
+        viewModelScope.launch { refreshAccountNow() }
+    }
+
+    /** 刷新账号并在已登录时拉主页推荐；返回账号（头像供底栏账号圆显示）。 */
+    private suspend fun refreshAccountNow(): AccountInfo? {
+        _sessionStatus.value = runCatching { source.sessionStatus() }.getOrDefault(SessionStatus.GUEST)
+        _account.value = runCatching { source.account() }.getOrNull()
+        if (_sessionStatus.value == SessionStatus.AUTHENTICATED) {
+            loadHome()
         }
+        return _account.value
+    }
+
+    /** 登录成功统一收尾：刷新账号头像 + 主页拉推荐 + 通知弹层关闭。 */
+    private suspend fun onLoginSuccess(message: String) {
+        refreshAccountNow()
+        _auth.value = _auth.value.copy(busy = false, message = message, loggedIn = true)
+    }
+
+    fun consumeLoggedIn() {
+        _auth.value = _auth.value.copy(loggedIn = false)
     }
 
     fun logout() {
@@ -300,22 +323,30 @@ class MainViewModel @Inject constructor(
 
     fun startQrLogin() {
         qrJob?.cancel()
+        val forSource = _sourceId.value
         viewModelScope.launch {
-            _auth.value = AuthUiState(busy = true)
+            _auth.value = _auth.value.copy(busy = true, message = null, loggedIn = false)
             val challenge = runCatching { source.beginQrLogin() }.getOrNull()
+            if (_sourceId.value != forSource) return@launch
             if (challenge == null) {
-                _auth.value = AuthUiState(message = "该音源请使用网页登录")
+                _auth.value = _auth.value.copy(
+                    busy = false, qr = null, qrStatus = null,
+                    message = "该音源请使用网页登录",
+                )
                 return@launch
             }
-            _auth.value = AuthUiState(qr = challenge, qrStatus = QrStatus.WAITING)
+            _auth.value = _auth.value.copy(
+                busy = false, qr = challenge, qrStatus = QrStatus.WAITING,
+            )
             qrJob = viewModelScope.launch {
                 repeat(90) {
                     delay(2000)
+                    if (_sourceId.value != forSource) return@launch
                     val status = runCatching { source.pollQrLogin(challenge.key) }
                         .getOrDefault(QrStatus.WAITING)
                     _auth.value = _auth.value.copy(qrStatus = status)
                     when (status) {
-                        QrStatus.SUCCESS -> { refreshAccount(); return@launch }
+                        QrStatus.SUCCESS -> { onLoginSuccess("登录成功"); return@launch }
                         QrStatus.EXPIRED -> { startQrLogin(); return@launch }
                         else -> Unit
                     }
@@ -324,35 +355,117 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun updatePhone(phone: String) { _auth.value = _auth.value.copy(phone = phone) }
+    fun updatePhone(phone: String) {
+        val digits = phone.filter { it.isDigit() }.take(11)
+        _auth.value = _auth.value.copy(phone = digits)
+    }
+
+    private var smsCountdownJob: Job? = null
 
     fun sendSms() {
+        val state = _auth.value
+        if (state.busy || state.smsCountdown > 0) return
+        val phone = state.phone.trim()
+        if (!PHONE_REGEX.matches(phone)) {
+            _auth.value = state.copy(message = "请输入正确的 11 位手机号")
+            return
+        }
+        _auth.value = state.copy(busy = true, message = null)
         viewModelScope.launch {
-            val ok = runCatching { source.sendSmsCode(_auth.value.phone) }.getOrDefault(false)
-            _auth.value = _auth.value.copy(smsSent = ok, message = if (ok) "验证码已发送" else "验证码发送失败")
+            val result = runCatching { source.sendSmsCode(phone) }
+                .getOrElse { e ->
+                    io.github.h1son5633.melo.source.AuthResult(
+                        false, null, "验证码发送失败：${e.message ?: "网络异常"}",
+                    )
+                }
+            if (result.success) {
+                _auth.value = _auth.value.copy(
+                    busy = false, smsSent = true, smsCountdown = 60,
+                    message = result.message,
+                )
+                smsCountdownJob?.cancel()
+                smsCountdownJob = viewModelScope.launch {
+                    while (_auth.value.smsCountdown > 0) {
+                        delay(1000)
+                        _auth.value = _auth.value.copy(
+                            smsCountdown = (_auth.value.smsCountdown - 1).coerceAtLeast(0),
+                        )
+                    }
+                }
+            } else {
+                _auth.value = _auth.value.copy(
+                    busy = false, smsSent = false, message = result.message,
+                )
+            }
         }
     }
 
     fun loginSms(code: String) {
+        val state = _auth.value
+        if (state.busy) return
+        val phone = state.phone.trim()
+        val smsCode = code.filter { it.isDigit() }
+        when {
+            !PHONE_REGEX.matches(phone) -> {
+                _auth.value = state.copy(message = "请输入正确的 11 位手机号"); return
+            }
+            smsCode.length !in 4..6 -> {
+                _auth.value = state.copy(message = "请输入 4–6 位验证码"); return
+            }
+        }
+        _auth.value = state.copy(busy = true, message = null)
         viewModelScope.launch {
-            val ok = runCatching { source.loginWithSms(_auth.value.phone, code) }.getOrDefault(false)
-            _auth.value = _auth.value.copy(message = if (ok) "登录成功" else "登录失败，请检查验证码")
-            if (ok) refreshAccount()
+            val result = runCatching { source.loginWithSms(phone, smsCode) }
+                .getOrElse { e ->
+                    io.github.h1son5633.melo.source.AuthResult(
+                        false, null, "登录失败：${e.message ?: "网络异常"}",
+                    )
+                }
+            if (result.success) {
+                onLoginSuccess(result.message)
+            } else {
+                _auth.value = _auth.value.copy(busy = false, message = result.message)
+            }
         }
     }
 
     fun onWebLoginFinished(sourceIdForLogin: String) {
         viewModelScope.launch {
-            val cookie = store.getSecret("web.cookies.$sourceIdForLogin") ?: return@launch
-            runCatching { registry.get(sourceIdForLogin).importWebCookies(cookie) }
-            // 网页登录了哪个平台，当前平台就切到哪个
-            if (_sourceId.value != sourceIdForLogin) {
-                selectSource(sourceIdForLogin)
-            } else {
-                refreshAccount()
-                loadHome()
+            _auth.value = _auth.value.copy(busy = true, message = null)
+            val cookie = store.getSecret("web.cookies.$sourceIdForLogin")
+            if (cookie.isNullOrBlank()) {
+                _auth.value = _auth.value.copy(
+                    busy = false,
+                    message = "网页登录未拿到登录状态，请重试",
+                )
+                return@launch
             }
+            val target = registry.get(sourceIdForLogin)
+            val imported = runCatching { target.importWebCookies(cookie) }.isSuccess
+            val account = if (imported) runCatching { target.account() }.getOrNull() else null
+            if (account == null) {
+                _auth.value = _auth.value.copy(
+                    busy = false,
+                    message = "网页登录凭据未通过账号校验，请重新登录",
+                )
+                return@launch
+            }
+            // 网页登录了哪个平台，当前平台就切到哪个；账号已验过，直接收尾
+            if (_sourceId.value != sourceIdForLogin) {
+                _sourceId.value = sourceIdForLogin
+                store.putPlain("source.current", sourceIdForLogin)
+            }
+            _account.value = account
+            _sessionStatus.value = SessionStatus.AUTHENTICATED
+            loadHome()
+            _auth.value = _auth.value.copy(
+                busy = false, message = "登录成功", loggedIn = true,
+            )
         }
+    }
+
+    private companion object {
+        val PHONE_REGEX = Regex("^1[3-9]\\d{9}$")
     }
 
     fun updateSearchQuery(query: String) { _search.value = _search.value.copy(query = query) }
