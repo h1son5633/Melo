@@ -65,6 +65,7 @@ fun HomeScreen(
     onPlay: (List<Track>, Int) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
     onAccountClick: () -> Unit,
+    onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     currentStableId: String? = null,
     isPlaying: Boolean = false,
@@ -86,13 +87,21 @@ fun HomeScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        account?.displayName?.let { "你好，$it" } ?: "早上好",
+                        account?.displayName?.let { "Melo · 你好，$it" } ?: "Melo",
                         color = secondaryGlassColor(), fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "Melo", color = onGlassColor(), fontSize = 34.sp,
+                        "现在就听", color = onGlassColor(), fontSize = 34.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                     )
+                }
+                if (onSettingsClick != null) {
+                    GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
                 }
                 GlassCircleButton(size = 48.dp, onClick = onAccountClick) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {

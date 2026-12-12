@@ -48,6 +48,7 @@ fun LibraryScreen(
     viewModel: MainViewModel,
     onPlay: (List<Track>, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSettingsClick: (() -> Unit)? = null,
     currentStableId: String? = null,
     isPlaying: Boolean = false,
 ) {
@@ -59,15 +60,25 @@ fun LibraryScreen(
     val counts = listOf(favorites.size, history.size, local.size)
 
     Column(modifier = modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
-        Column(Modifier.padding(top = 18.dp, bottom = 14.dp).entrance(0, "library-header")) {
-            Text(
-                "你的收藏", color = secondaryGlassColor(), fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                "资料库", color = onGlassColor(), fontSize = 34.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-            )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).entrance(0, "library-header"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "你的收藏", color = secondaryGlassColor(), fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    "资料库", color = onGlassColor(), fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+                )
+            }
+            if (onSettingsClick != null) {
+                io.github.h1son5633.melo.ui.glass.GlassIconButton(
+                    MeloIcons.Settings, "设置", onClick = onSettingsClick, size = 46.dp,
+                )
+            }
         }
         GlassSegmented(
             options = listOf("我喜欢", "最近播放", "本地音乐"),

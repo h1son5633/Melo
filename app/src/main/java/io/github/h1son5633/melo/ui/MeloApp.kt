@@ -81,6 +81,7 @@ import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
+import io.github.h1son5633.melo.ui.browse.BrowseScreen
 import io.github.h1son5633.melo.ui.home.HomeScreen
 import io.github.h1son5633.melo.ui.library.LibraryScreen
 import io.github.h1son5633.melo.ui.player.NowPlayingScreen
@@ -94,6 +95,7 @@ import kotlinx.coroutines.launch
 fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     val settings by viewModel.settings.collectAsState()
     val playerState by player.state.collectAsState()
+    val account by viewModel.account.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -116,7 +118,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
         chromeBackdrop = sceneBackdrop,
     )
 
-    var showSearch by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showPlayer by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -134,8 +136,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     BackHandler(enabled = showAuth) { showAuth = false }
     BackHandler(enabled = showPlayer && !showAuth) { showPlayer = false }
     BackHandler(enabled = openedPlaylist != null && !showPlayer && !showAuth) { openedPlaylist = null }
-    BackHandler(enabled = showSearch && openedPlaylist == null && !showPlayer && !showAuth) {
-        showSearch = false
+    BackHandler(enabled = showSettings && openedPlaylist == null && !showPlayer && !showAuth) {
+        showSettings = false
     }
 
     LaunchedEffect(playerState.message) {
@@ -159,10 +161,12 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     CompositionLocalProvider(LocalGlass provides env) {
         Box(Modifier.fillMaxSize()) {
             val tabs = remember {
+                // Apple Music 五 tab 去掉广播：现在就听 / 浏览 / 资料库 / 搜索
                 listOf(
-                    NavTab("主页", MeloIcons.Home),
+                    NavTab("现在就听", MeloIcons.ListenNow),
+                    NavTab("浏览", MeloIcons.Browse),
                     NavTab("资料库", MeloIcons.Library),
-                    NavTab("设置", MeloIcons.Settings),
+                    NavTab("搜索", MeloIcons.Search),
                 )
             }
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
@@ -205,27 +209,44 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 openedPlaylist = playlist
                             },
                             onAccountClick = { showAuth = true },
+                            onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
-                        1 -> LibraryScreen(
+                        1 -> BrowseScreen(
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
+                            onOpenPlaylist = { playlist ->
+                                viewModel.openPlaylist(playlist)
+                                openedPlaylist = playlist
+                            },
+                            onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
-                        else -> SettingsScreen(
+                        2 -> LibraryScreen(
                             viewModel = viewModel,
-                            onLoginClick = { showAuth = true },
-                            onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
-                            onQualityChange = { quality -> player.setQuality(quality) },
+                            onPlay = { tracks, index -> player.playQueue(tracks, index) },
+                            onSettingsClick = { showSettings = true },
+                            currentStableId = playerState.current?.stableId,
+                            isPlaying = playerState.isPlaying,
+                        )
+                        else -> SearchScreen(
+                            viewModel = viewModel,
+                            onPlay = { tracks, index -> player.playQueue(tracks, index) },
+                            onOpenPlaylist = { playlist ->
+                                viewModel.openPlaylist(playlist)
+                                openedPlaylist = playlist
+                            },
+                            currentStableId = playerState.current?.stableId,
+                            isPlaying = playerState.isPlaying,
                         )
                     }
                 }
 
-                // 搜索页：淡入 + 位移 + 缩放展开（圆钮形变的近似）
+                // 设置页：从页面内齿轮进入，淡入 + 位移展开
                 AnimatedVisibility(
-                    visible = showSearch,
+                    visible = showSettings,
                     enter = fadeIn(tween(240)) + scaleIn(
                         spring(dampingRatio = 0.86f, stiffness = 320f),
                         initialScale = 0.94f,
@@ -234,17 +255,23 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         MeloBackgroundArt()
-                        SearchScreen(
-                            viewModel = viewModel,
-                            onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            onOpenPlaylist = { playlist ->
-                                viewModel.openPlaylist(playlist)
-                                openedPlaylist = playlist
-                            },
-                            onBack = { showSearch = false },
-                            currentStableId = playerState.current?.stableId,
-                            isPlaying = playerState.isPlaying,
-                        )
+                        Column(Modifier.fillMaxSize()) {
+                            Row(
+                                Modifier.fillMaxWidth().statusBarsPadding()
+                                    .padding(start = 20.dp, top = 14.dp),
+                            ) {
+                                GlassIconButton(
+                                    MeloIcons.ChevronDown, "返回",
+                                    onClick = { showSettings = false }, size = 42.dp,
+                                )
+                            }
+                            SettingsScreen(
+                                viewModel = viewModel,
+                                onLoginClick = { showAuth = true },
+                                onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
+                                onQualityChange = { quality -> player.setQuality(quality) },
+                            )
+                        }
                     }
                 }
 
@@ -309,7 +336,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         },
                         settledIndex = pagerState.currentPage,
                         onSelect = { index ->
-                            showSearch = false
                             capsuleCollapsed = false
                             animateToPage(index)
                         },
@@ -320,12 +346,9 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 runCatching { pagerState.scrollToPage(anchor, fraction) }
                             }
                         },
-                        onSearchClick = {
-                            capsuleCollapsed = false
-                            showSearch = !showSearch
-                        },
-                        searchActive = showSearch,
-                        collapsed = capsuleCollapsed && !showSearch,
+                        avatarUrl = account?.avatarUrl,
+                        onAccountClick = { showAuth = true },
+                        collapsed = capsuleCollapsed,
                         onExpand = { capsuleCollapsed = false },
                     )
                 }

@@ -67,4 +67,6 @@ object MeloIcons {
     val Check = lineIcon("check") { strokePath("M5 12.5 L10 17.5 L19 7") }
     val ChevronDown = lineIcon("chevron-down") { strokePath("M5 9 L12 16 L19 9") }
     val Trash = lineIcon("trash") { strokePath("M5 7 h14 M10 7 V4.5 H14 V7 M7 7 l1 13.5 H16 L17 7 M10.5 11 v6 M13.5 11 v6") }
+    val ListenNow = lineIcon("listen-now") { strokePath("M12 21 a9 9 0 1 0 0.01 0 M10 8.5 L16 12 L10 15.5 Z") }
+    val Browse = lineIcon("browse") { strokePath("M4 4 h7 v7 H4 Z M13 4 h7 v7 h-7 Z M4 13 h7 v7 H4 Z M13 13 h7 v7 h-7 Z") }
 }

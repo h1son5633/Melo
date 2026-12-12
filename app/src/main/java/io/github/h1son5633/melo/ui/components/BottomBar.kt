@@ -104,7 +104,7 @@ data class NavTab(val label: String, val icon: ImageVector)
  * - 手写方向锁定手势 + VelocityTracker，松手按 600dp/s 甩动阈值结算
  *   （速度符号已按胶囊拖动方向修正）；
  * - 滚动收起为 60dp 圆，进度在 layout/draw 阶段读取；
- * - 右侧独立圆形玻璃搜索按钮。
+ * - 四个 tab（现在就听/浏览/资料库/搜索）同处一条悬浮胶囊，最右独立账号头像圆钮，松果底栏形态。
  */
 @Composable
 fun BottomNavigationCapsule(
@@ -113,8 +113,8 @@ fun BottomNavigationCapsule(
     settledIndex: Int,
     onSelect: (Int) -> Unit,
     onDragPosition: (Float) -> Unit,
-    onSearchClick: () -> Unit,
-    searchActive: Boolean,
+    avatarUrl: String?,
+    onAccountClick: () -> Unit,
     collapsed: Boolean,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
@@ -398,14 +398,21 @@ fun BottomNavigationCapsule(
             }
         }
 
-        GlassCircleButton(size = 54.dp, onClick = onSearchClick) {
-            Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-                Icon(
-                    MeloIcons.Search, contentDescription = "搜索",
-                    tint = if (searchActive) io.github.h1son5633.melo.ui.glass.GlassTokens.accent
-                    else onGlassColor(),
-                    modifier = Modifier.size(24.dp),
-                )
+        // 最右独立账号圆钮（松果底栏同款）：同高同材质，点开账号选择/登录
+        GlassCircleButton(size = 60.dp, onClick = onAccountClick) {
+            Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
+                if (avatarUrl != null) {
+                    AsyncImage(
+                        avatarUrl, contentDescription = "账号",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(52.dp).clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        MeloIcons.User, contentDescription = "账号",
+                        tint = onGlassColor(), modifier = Modifier.size(26.dp),
+                    )
+                }
             }
         }
     }
