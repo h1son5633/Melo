@@ -65,6 +65,22 @@ fun LibraryScreen(
     val favorites by viewModel.favorites.collectAsState()
     val history by viewModel.history.collectAsState()
     val local by viewModel.localTracks.collectAsState()
+    val localLoaded by viewModel.localLoaded.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> if (granted) viewModel.loadLocalTracks() }
+    fun requestLocalMusic() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, audioPermission,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) viewModel.loadLocalTracks() else permissionLauncher.launch(audioPermission)
+    }
     val savedPlaylists by viewModel.savedPlaylists.collectAsState()
     var tab by remember { mutableStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -175,7 +191,7 @@ fun LibraryScreen(
                                 0 -> "还没有喜欢的歌曲"
                                 1 -> "还没有播放记录"
                                 3 -> "还没有收藏的歌单"
-                                else -> "没有扫描到本地音乐"
+                                else -> if (localLoaded) "没有扫描到本地音乐" else "本地音乐未加载"
                             },
                             color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         )
@@ -184,10 +200,26 @@ fun LibraryScreen(
                                 0 -> "在播放页点爱心，就会收进这里"
                                 1 -> "听过的歌会出现在这里"
                                 3 -> "在歌单页点 +，歌单本身会收进这里"
-                                else -> "需要音频权限，或设备里暂无音频文件"
+                                else -> if (localLoaded) {
+                                "设备里暂无符合条件的音乐文件（通话录音已过滤）"
+                            } else {
+                                "点下方按钮才会请求音频权限并扫描，通话录音不会显示。已授权可在系统设置里随时撤销。"
+                            }
                             },
                             color = secondaryGlassColor(), fontSize = 13.sp,
                         )
+                        if (currentTab == 2 && !localLoaded) {
+                            GlassSurface(
+                                role = GlassRole.Card,
+                                onClick = { requestLocalMusic() },
+                            ) {
+                                Text(
+                                    "加载本地音乐", color = onGlassColor(), fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -235,7 +267,7 @@ fun LibraryScreen(
         GlassSegmented(
             options = listOf("我喜欢", "最近播放", "本地音乐", "收藏歌单"),
             selectedIndex = tab,
-            onSelect = { tab = it; if (it == 2) viewModel.loadLocalTracks() },
+            onSelect = { tab = it },
             backdropOverride = contentBackdrop,
             modifier = Modifier.fillMaxWidth().entrance(1, "library-segmented"),
         )

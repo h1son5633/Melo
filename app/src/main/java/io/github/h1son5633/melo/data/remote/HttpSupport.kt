@@ -38,8 +38,16 @@ class PersistentCookieJar(
                 val kv = part.trim().split("=", limit = 2)
                 if (kv.size == 2) kv[0] to kv[1] else null
             }.forEach { (name, value) ->
-                val cookie = Cookie.Builder().name(name).value(value).domain(hostHint).path("/").build()
-                cookies.getOrPut(hostHint) { mutableMapOf() }[name] = cookie
+                // 内存里已有更新的同名 cookie（如刚登录写入）时不被落盘旧值覆盖
+                val existing = synchronized(lock) {
+                    cookies.values.firstNotNullOfOrNull { it[name] }
+                }
+                if (existing == null) {
+                    val cookie = Cookie.Builder().name(name).value(value).domain(hostHint).path("/").build()
+                    synchronized(lock) {
+                        cookies.getOrPut(hostHint) { mutableMapOf() }[name] = cookie
+                    }
+                }
             }
             loaded = true
         }
@@ -56,7 +64,14 @@ class PersistentCookieJar(
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val now = System.currentTimeMillis()
         val snapshot = synchronized(lock) { cookies.values.flatMap { it.values.toList() } }
-        return snapshot.filter { it.expiresAt > now && matchesHost(url.host, it.domain) }
+        // 同名 cookie 只带一份：优先域与请求 host 完全一致的，避免旧 MUSIC_U
+        // 与新登录凭证同发、服务端取到旧值导致播放仍按未登录处理。
+        return snapshot
+            .filter { it.expiresAt > now && matchesHost(url.host, it.domain) }
+            .groupBy { it.name }
+            .values.map { group ->
+                group.firstOrNull { it.domain.trimStart('.') == url.host } ?: group.last()
+            }
     }
 
     private fun matchesHost(host: String, cookieDomain: String): Boolean {
@@ -65,8 +80,10 @@ class PersistentCookieJar(
     }
 
     fun headerValue(): String = synchronized(lock) {
-        cookies.values.flatMap { it.values.toList() }
-            .joinToString("; ") { "${it.name}=${it.value}" }
+        // 同名去重（后写入优先），显式 Cookie 头与罐内行为一致
+        val byName = linkedMapOf<String, Cookie>()
+        cookies.values.flatMap { it.values.toList() }.forEach { byName[it.name] = it }
+        byName.values.joinToString("; ") { "${it.name}=${it.value}" }
     }
 
     fun hasCookie(name: String): Boolean =

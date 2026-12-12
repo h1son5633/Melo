@@ -85,6 +85,7 @@ class PlayerController @Inject constructor(
     }
 
     private val addressCache = mutableMapOf<String, PlaybackAddress>()
+    private val reresolvedOnce = mutableSetOf<String>()
     private val alternativeIndex = mutableMapOf<String, Int>()
     // 不在注入期 runBlocking 读 DataStore 堵主线程（启动卡退候选）；缓存上限用默认值，
     // 设置里的 cacheMb 仅作信息展示（与既有行为一致）。
@@ -188,6 +189,7 @@ class PlayerController @Inject constructor(
         startService()
         addressCache.clear()
         alternativeIndex.clear()
+        reresolvedOnce.clear()
         _state.value = _state.value.copy(queue = tracks, currentIndex = startIndex, message = null)
         // 未登录点歌明确引导（仍尝试匿名可播曲目，失败时错误条也会说明）
         val first = tracks.getOrNull(startIndex)
@@ -353,6 +355,20 @@ class PlayerController @Inject constructor(
             val position = player.currentPosition
             player.replaceMediaItem(index, mediaItem(track))
             player.seekTo(index, position)
+            player.prepare()
+            player.play()
+            return
+        }
+        // 备用线路也失败：清掉缓存地址重新解析一次（地址过期/登录后旧地址
+        // 仍按未登录缓存时靠这步自愈），只重试一次防失败环。
+        if (cached != null && track.stableId !in reresolvedOnce) {
+            reresolvedOnce += track.stableId
+            synchronized(addressCache) { addressCache.remove(track.stableId) }
+            alternativeIndex.remove(track.stableId)
+            _state.value = _state.value.copy(message = "正在重新获取播放地址")
+            val index = player.currentMediaItemIndex
+            player.replaceMediaItem(index, mediaItem(track))
+            player.seekTo(index, 0L)
             player.prepare()
             player.play()
             return

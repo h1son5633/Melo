@@ -32,15 +32,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestRuntimePermissions() {
+        // 本地音乐权限不在启动时索取：用户在资料库点「加载本地音乐」才请求，
+        // 避免一打开就拿到含通话录音的音频库访问权。
         val needed = mutableListOf<String>()
-        val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-        if (ContextCompat.checkSelfPermission(this, audioPermission) != PackageManager.PERMISSION_GRANTED) {
-            needed += audioPermission
-        }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

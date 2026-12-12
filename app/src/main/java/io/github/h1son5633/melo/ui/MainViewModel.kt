@@ -111,6 +111,9 @@ class MainViewModel @Inject constructor(
 
     private val _localTracks = MutableStateFlow<List<Track>>(emptyList())
     val localTracks: StateFlow<List<Track>> = _localTracks.asStateFlow()
+    // 本地音乐只在用户主动点「加载本地音乐」后才扫描，默认不读音频库
+    private val _localLoaded = MutableStateFlow(false)
+    val localLoaded: StateFlow<Boolean> = _localLoaded.asStateFlow()
 
     val favorites: StateFlow<List<Track>> = database.dao().observeFavorites()
         .map { list -> list.map { it.toTrack() } }
@@ -560,34 +563,77 @@ class MainViewModel @Inject constructor(
             val tracks = mutableListOf<Track>()
             runCatching {
                 val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                val projection = arrayOf(
+                val projection = mutableListOf(
                     MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
                     MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
-                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.DISPLAY_NAME,
                 )
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    projection += MediaStore.Audio.Media.RELATIVE_PATH
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    projection += MediaStore.Audio.Media.IS_RECORDING
+                }
                 context.contentResolver.query(
-                    uri, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                    uri, projection.toTypedArray(),
+                    "${MediaStore.Audio.Media.IS_MUSIC} != 0",
                     null, "${MediaStore.Audio.Media.TITLE} ASC",
                 )?.use { cursor ->
-                    val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                    val titleIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                    val artistIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                    val albumIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                    val durationIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                    fun idx(name: String) = cursor.getColumnIndex(name)
+                    val idIdx = idx(MediaStore.Audio.Media._ID)
+                    val titleIdx = idx(MediaStore.Audio.Media.TITLE)
+                    val artistIdx = idx(MediaStore.Audio.Media.ARTIST)
+                    val albumIdx = idx(MediaStore.Audio.Media.ALBUM)
+                    val durationIdx = idx(MediaStore.Audio.Media.DURATION)
+                    val nameIdx = idx(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val pathIdx = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        idx(MediaStore.Audio.Media.RELATIVE_PATH)
+                    } else {
+                        -1
+                    }
+                    val recordingIdx = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        idx(MediaStore.Audio.Media.IS_RECORDING)
+                    } else {
+                        -1
+                    }
                     while (cursor.moveToNext()) {
+                        val duration = if (durationIdx >= 0) cursor.getLong(durationIdx) else 0L
+                        val artist = if (artistIdx >= 0) cursor.getString(artistIdx).orEmpty() else ""
+                        val album = if (albumIdx >= 0) cursor.getString(albumIdx).orEmpty() else ""
+                        val displayName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                        val relativePath = if (pathIdx >= 0) cursor.getString(pathIdx).orEmpty() else ""
+                        val isRecording = recordingIdx >= 0 && cursor.getInt(recordingIdx) != 0
+                        // 通话录音/录音文件不进本地音乐：系统标记、录音目录、
+                        // 文件名特征、无歌手专辑的短音频一律过滤。
+                        if (isRecording) continue
+                        val pathLower = relativePath.lowercase()
+                        if (RECORDING_PATH_HINTS.any { it in pathLower }) continue
+                        val nameLower = displayName.lowercase()
+                        if (RECORDING_NAME_HINTS.any { it in nameLower }) continue
+                        val unknownArtist = artist.isBlank() ||
+                            artist.equals("<unknown>", ignoreCase = true)
+                        val unknownAlbum = album.isBlank() ||
+                            album.equals("<unknown>", ignoreCase = true)
+                        if (duration in 1 until 30_000L) continue
+                        if (unknownArtist && unknownAlbum && duration in 1 until 90_000L) continue
                         val id = cursor.getLong(idIdx)
                         val contentUri = android.content.ContentUris.withAppendedId(uri, id).toString()
                         tracks += Track(
                             sourceId = "local", remoteId = contentUri,
-                            title = cursor.getString(titleIdx) ?: "未知歌曲",
-                            artists = cursor.getString(artistIdx) ?: "",
-                            album = cursor.getString(albumIdx) ?: "",
-                            durationMs = cursor.getLong(durationIdx),
+                            title = if (titleIdx >= 0) {
+                                cursor.getString(titleIdx) ?: "未知歌曲"
+                            } else {
+                                "未知歌曲"
+                            },
+                            artists = if (unknownArtist) "" else artist,
+                            album = if (unknownAlbum) "" else album,
+                            durationMs = duration,
                         )
                     }
                 }
             }
             _localTracks.value = tracks
+            _localLoaded.value = true
         }
     }
 
@@ -655,3 +701,11 @@ fun io.github.h1son5633.melo.data.local.HistoryEntity.toTrack(): Track {
     opaqueObj?.keys()?.forEach { k -> opaque[k] = opaqueObj.optString(k) }
     return Track(sourceId, remoteId, title, artists, album, artworkUrl, durationMs, opaque)
 }
+
+private val RECORDING_PATH_HINTS = listOf(
+    "recordings/call", "callrecord", "call_record", "phone record",
+    "录音", "通话", "/record/", "recordings/",
+)
+private val RECORDING_NAME_HINTS = listOf(
+    "通话录音", "call record", "callrecord", "录音-",
+)

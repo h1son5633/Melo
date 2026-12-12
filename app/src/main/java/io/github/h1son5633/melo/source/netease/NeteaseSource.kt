@@ -257,40 +257,78 @@ class NeteaseSource(store: SessionStore) : MusicSource {
             "high" -> listOf("exhigh", "standard")
             else -> listOf("standard")
         }
-        val headers = mapOf("Referer" to "https://music.163.com/")
+        val headers = mapOf(
+            "Referer" to "https://music.163.com/",
+            "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
+        )
         val candidates = mutableListOf<String>()
         var trialCandidate: String? = null
         var expiresAt = System.currentTimeMillis() + 18 * 60_000L
         var sawResponse = false
+        var lastDataCode = -1
+        // 明文通道显式带 Cookie 头（松果 plain_fallback 同款）：只靠 cookie 罐时
+        // 域不匹配会把 MUSIC_U 丢掉，服务端按未登录返回 url=null。
+        val cookieHeader = jar.headerValue()
+        fun accept(item: JSONObject): Boolean {
+            lastDataCode = item.optInt("code", 200)
+            if (lastDataCode != 200) return false
+            val url = item.optString("url").takeIf {
+                it.startsWith("https://") || it.startsWith("http://")
+            } ?: return false
+            val expiSec = item.optLong("expi", 0L)
+            if (expiSec > 0) expiresAt = System.currentTimeMillis() + expiSec * 1000L
+            if (!item.isNull("freeTrialInfo") && item.optJSONObject("freeTrialInfo") != null) {
+                if (trialCandidate == null) trialCandidate = url
+                return false
+            }
+            if (url !in candidates) candidates += url
+            return true
+        }
         for (level in levels) {
+            val encodeType = if (level == "lossless") "flac" else "aac"
             val json = runCatching {
                 client.postFormJson(
                     "https://music.163.com/api/song/enhance/player/url/v1",
                     mapOf(
                         "ids" to "[${track.remoteId}]",
                         "level" to level,
-                        "encodeType" to if (level == "lossless") "flac" else "aac",
+                        "encodeType" to encodeType,
                     ),
+                    headers = if (cookieHeader.isNotBlank()) {
+                        mapOf("Cookie" to cookieHeader)
+                    } else {
+                        emptyMap()
+                    },
                 )
-            }.getOrNull() ?: continue
-            sawResponse = true
-            if (json.optInt("code", -1) != 200) continue
-            val item = json.optJSONArray("data")?.optJSONObject(0) ?: continue
-            if (item.optInt("code", 200) != 200) continue
-            val url = item.optString("url").takeIf {
-                it.startsWith("https://") || it.startsWith("http://")
-            } ?: continue
-            val expiSec = item.optLong("expi", 0L)
-            if (expiSec > 0) expiresAt = System.currentTimeMillis() + expiSec * 1000L
-            // 试听片段只作最后兜底，优先继续找完整流
-            if (!item.isNull("freeTrialInfo") && item.optJSONObject("freeTrialInfo") != null) {
-                if (trialCandidate == null) trialCandidate = url
-            } else if (url !in candidates) {
-                candidates += url
-                break
+            }.getOrNull()
+            if (json != null && json.optInt("code", -1) == 200) {
+                sawResponse = true
+                val item = json.optJSONArray("data")?.optJSONObject(0)
+                if (item != null && accept(item)) break
+            }
+            // EAPI 加密通道再试一档（松果以 XEAPI 为权威通道、明文兜底；
+            // Melo 复用已验证的 EAPI 传输，MUSIC_U 进加密 header）。
+            val eapiJson = runCatching {
+                eapi.post(
+                    "/api/song/enhance/player/url/v1",
+                    JSONObject()
+                        .put("ids", "[${track.remoteId}]")
+                        .put("level", level)
+                        .put("encodeType", encodeType),
+                )
+            }.getOrNull()
+            if (eapiJson != null && eapiJson.optInt("code", -1) == 200) {
+                sawResponse = true
+                val item = eapiJson.optJSONArray("data")?.optJSONObject(0)
+                if (item != null && accept(item)) break
             }
         }
-        val outer = validateOuterUrl(track.remoteId)
+        // outer 只在没有任何候选时才验证，避免每次播放多一次慢请求拖超时
+        val outer = if (candidates.isEmpty() && trialCandidate == null) {
+            validateOuterUrl(track.remoteId)
+        } else {
+            null
+        }
         val main = candidates.firstOrNull() ?: trialCandidate ?: outer
         if (main != null) {
             val alternatives = (candidates.drop(1) + listOfNotNull(trialCandidate, outer))
@@ -310,7 +348,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         if (!sawResponse) {
             throw PlaybackPermissionException("播放地址获取失败，检查网络后重试")
         }
-        throw PlaybackPermissionException("当前账号无此曲目的播放权限")
+        throw PlaybackPermissionException("当前账号无此曲目的播放权限（接口 code=$lastDataCode），换一首或确认会员权益")
     }
 
     /**
