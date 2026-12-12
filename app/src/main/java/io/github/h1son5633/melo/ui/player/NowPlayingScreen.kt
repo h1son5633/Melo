@@ -1,21 +1,41 @@
 package io.github.h1son5633.melo.ui.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -23,15 +43,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,17 +67,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.player.PlayMode
 import io.github.h1son5633.melo.player.PlayerController
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassIconButton
+import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSlider
 import io.github.h1son5633.melo.ui.glass.GlassSurface
+import io.github.h1son5633.melo.ui.glass.GlassTokens
+import io.github.h1son5633.melo.ui.glass.LocalGlass
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.formatDuration
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.rememberPressPulse
+import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
+import kotlinx.coroutines.launch
 
+/**
+ * 播放页（规格 §4.3）：放大模糊封面背景（自有 backdrop 采样层，玻璃控件
+ * 实时折射封面色）、方形封面播放/暂停缩放弹簧、切歌交叉淡入、下滑跟手关闭、
+ * 歌词居中滚动高亮、队列玻璃弹层、音质玻璃菜单。
+ */
 @Composable
 fun NowPlayingScreen(
     viewModel: MainViewModel,
@@ -57,175 +101,673 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val env = LocalGlass.current
     val state by player.state.collectAsState()
+    val favorites by viewModel.favorites.collectAsState()
     val track = state.current
     var showLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
-    var isFavorite by remember(track?.stableId) { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    var showTranslation by remember { mutableStateOf(true) }
+    val isFavorite = track != null && favorites.any { it.stableId == track.stableId }
+
+    val playerBackdrop = rememberLayerBackdrop()
+    val scope = rememberCoroutineScope()
+    val dragOffset = remember { Animatable(0f) }
+    val density = LocalDensity.current
 
     LaunchedEffect(track?.stableId) {
-        if (track != null) {
-            viewModel.loadLyrics(track)
-            isFavorite = viewModel.isFavorite(track)
-        }
+        if (track != null) viewModel.loadLyrics(track)
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = dragOffset.value
+                val p = (dragOffset.value / (420f * density.density)).coerceIn(0f, 1f)
+                val s = 1f - 0.06f * p
+                scaleX = s
+                scaleY = s
+                alpha = 1f - 0.25f * p
+            }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (dragOffset.value > 130f * density.density) {
+                            onClose()
+                            scope.launch { dragOffset.snapTo(0f) }
+                        } else {
+                            scope.launch {
+                                dragOffset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.82f, stiffness = 380f),
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            dragOffset.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 380f))
+                        }
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (dragOffset.value > 0f || dragAmount > 0f) {
+                            change.consume()
+                            scope.launch {
+                                dragOffset.snapTo((dragOffset.value + dragAmount).coerceAtLeast(0f))
+                            }
+                        }
+                    },
+                )
+            },
     ) {
-        Spacer(Modifier.height(16.dp))
-        GlassIconButton(MeloIcons.ChevronDown, "关闭", onClick = onClose, size = 40.dp)
-        Spacer(Modifier.height(20.dp))
-
-        if (track == null) {
-            Text("还没有在播的歌", color = onGlassColor(), fontSize = 18.sp)
-            return@Column
+        // 背景采样层：放大模糊封面 + 渐变罩，切歌交叉淡入
+        Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
+            AnimatedContent(
+                targetState = track?.artworkUrl,
+                transitionSpec = { fadeIn(tween(600)).togetherWith(fadeOut(tween(600))) },
+                label = "player-bg",
+            ) { artwork ->
+                Box(Modifier.fillMaxSize()) {
+                    if (artwork != null) {
+                        AsyncImage(
+                            model = artwork, contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().blur(64.dp),
+                        )
+                    }
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = if (env.dark) 0.42f else 0.16f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = if (env.dark) 0.55f else 0.30f),
+                                ),
+                            ),
+                        ),
+                    )
+                    if (artwork == null) {
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.linearGradient(
+                                    if (env.dark) {
+                                        listOf(Color(0xFF0E1230), Color(0xFF2A1B4D))
+                                    } else {
+                                        listOf(Color(0xFFBFD9FF), Color(0xFFE3C9FF))
+                                    },
+                                ),
+                            ),
+                        )
+                    }
+                }
+            }
         }
 
-        if (showQueue) {
-            Text("播放队列", color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                itemsIndexed(state.queue, key = { _, item -> item.stableId }, contentType = { _, _ -> "track" }) { index, item ->
-                    TrackRow(
-                        track = item,
-                        onClick = { player.playQueue(state.queue, index) },
-                        onMore = { player.removeQueueItem(index) },
-                    )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(
+                    MeloIcons.ChevronDown, "关闭", onClick = onClose, size = 42.dp,
+                    backdropOverride = playerBackdrop,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    when {
+                        showLyrics -> "歌词"
+                        showQueue -> "播放队列"
+                        else -> "正在播放"
+                    },
+                    color = onGlassColor().copy(alpha = 0.85f),
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.size(42.dp))
+            }
+
+            if (track == null) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text("还没有在播的歌", color = onGlassColor(), fontSize = 18.sp)
+                }
+                return@Column
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                AnimatedContent(
+                    targetState = when {
+                        showLyrics -> 1
+                        showQueue -> 2
+                        else -> 0
+                    },
+                    transitionSpec = {
+                        (fadeIn(tween(260)) + scaleIn(tween(320), initialScale = 0.96f))
+                            .togetherWith(fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.98f))
+                    },
+                    label = "player-panel",
+                ) { panel ->
+                    when (panel) {
+                        1 -> LyricsView(
+                            viewModel = viewModel,
+                            positionMs = state.positionMs,
+                            showTranslation = showTranslation,
+                            onToggleTranslation = { showTranslation = !showTranslation },
+                            onSeek = { player.seekTo(it) },
+                        )
+                        2 -> QueueView(
+                            queue = state.queue,
+                            currentIndex = state.currentIndex,
+                            isPlaying = state.isPlaying,
+                            onPlayIndex = { player.playQueue(state.queue, it) },
+                            onRemove = { player.removeQueueItem(it) },
+                            onMove = { from, to -> player.moveQueueItem(from, to) },
+                        )
+                        else -> CoverArt(
+                            track = track,
+                            isPlaying = state.isPlaying,
+                        )
+                    }
                 }
             }
-        } else if (showLyrics) {
-            LyricsView(viewModel = viewModel, positionMs = state.positionMs, onSeek = { player.seekTo(it) })
-        } else {
-            val coverScale by animateFloatAsState(
-                targetValue = if (state.isPlaying) 1f else 0.88f,
-                animationSpec = spring(dampingRatio = 0.7f, stiffness = 200f),
-                label = "cover-scale",
-            )
-            Box(
-                modifier = Modifier.fillMaxWidth().scale(coverScale).clip(RoundedCornerShape(28.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (track.artworkUrl != null) {
-                    AsyncImage(
-                        track.artworkUrl, null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(340.dp),
-                    )
-                } else {
-                    Icon(MeloIcons.Music, null, tint = onGlassColor(), modifier = Modifier.size(80.dp))
-                }
-            }
-            Spacer(Modifier.height(24.dp))
+
+            Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artists, color = onGlassColor().copy(alpha = 0.65f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    AnimatedContent(
+                        targetState = track.title to track.artists,
+                        transitionSpec = {
+                            (fadeIn(tween(280)) + slideInVertically(tween(320)) { it / 3 })
+                                .togetherWith(fadeOut(tween(180)))
+                        },
+                        label = "player-title",
+                    ) { (title, artists) ->
+                        Column {
+                            Text(
+                                title, color = onGlassColor(), fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                artists, color = secondaryGlassColor(), fontSize = 16.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
+                val heartScale by animateFloatAsState(
+                    targetValue = if (isFavorite) 1.12f else 1f,
+                    animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
+                    label = "heart-scale",
+                )
                 GlassIconButton(
                     icon = if (isFavorite) MeloIcons.HeartFilled else MeloIcons.Heart,
                     contentDescription = "喜欢",
-                    onClick = { viewModel.toggleFavorite(track); isFavorite = !isFavorite },
+                    tint = if (isFavorite) Color(0xFFFF375F) else null,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = heartScale
+                        scaleY = heartScale
+                    },
+                    backdropOverride = playerBackdrop,
+                    onClick = { viewModel.toggleFavorite(track) },
                 )
             }
-            Spacer(Modifier.height(16.dp))
+
+            Spacer(Modifier.height(14.dp))
+            var scrubbing by remember { mutableStateOf(false) }
+            var scrubValue by remember { mutableFloatStateOf(0f) }
             GlassSlider(
-                value = state.positionMs.toFloat(),
-                onValueChange = { player.seekTo(it.toLong()) },
+                value = if (scrubbing) scrubValue else state.positionMs.toFloat(),
+                onValueChange = { value ->
+                    scrubbing = true
+                    scrubValue = value
+                },
                 valueRange = 0f..state.durationMs.coerceAtLeast(1L).toFloat(),
+                onValueChangeFinished = {
+                    player.seekTo(scrubValue.toLong())
+                    scrubbing = false
+                },
             )
             Row(Modifier.fillMaxWidth()) {
-                Text(formatDuration(state.positionMs), color = onGlassColor().copy(alpha = 0.7f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    formatDuration(if (scrubbing) scrubValue.toLong() else state.positionMs),
+                    color = secondaryGlassColor(), fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                )
                 Spacer(Modifier.weight(1f))
-                Text(formatDuration(state.durationMs), color = onGlassColor().copy(alpha = 0.7f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    "-${formatDuration((state.durationMs - state.positionMs).coerceAtLeast(0L))}",
+                    color = secondaryGlassColor(), fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                )
             }
-            Spacer(Modifier.height(12.dp))
+
+            Spacer(Modifier.height(10.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassIconButton(MeloIcons.Previous, "上一首", onClick = { player.previous() }, size = 56.dp, iconSize = 26.dp)
-                GlassIconButton(
-                    if (state.isPlaying) MeloIcons.Pause else MeloIcons.Play,
-                    if (state.isPlaying) "暂停" else "播放",
-                    onClick = { player.togglePlay() }, size = 72.dp, iconSize = 32.dp,
-                )
-                GlassIconButton(MeloIcons.Next, "下一首", onClick = { player.next() }, size = 56.dp, iconSize = 26.dp)
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 28.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            GlassIconButton(MeloIcons.Lyrics, "歌词", onClick = { showLyrics = !showLyrics; showQueue = false })
-            GlassIconButton(MeloIcons.Quality, "音质", onClick = {
-                val next = when (state.quality) { "standard" -> "high"; "high" -> "lossless"; else -> "standard" }
-                player.setQuality(next)
-                viewModel.updateSettings { it.copy(quality = next) }
-            })
-            GlassIconButton(MeloIcons.List, "队列", onClick = { showQueue = !showQueue; showLyrics = false })
-            GlassIconButton(
-                when (state.mode) {
-                    PlayMode.SHUFFLE -> MeloIcons.Shuffle
-                    PlayMode.REPEAT_ONE -> MeloIcons.RepeatOne
-                    PlayMode.SEQUENCE -> MeloIcons.Repeat
-                },
-                "播放模式",
-                onClick = {
-                    val next = when (state.mode) {
-                        PlayMode.SEQUENCE -> PlayMode.SHUFFLE
-                        PlayMode.SHUFFLE -> PlayMode.REPEAT_ONE
-                        PlayMode.REPEAT_ONE -> PlayMode.SEQUENCE
+                ControlButton(MeloIcons.Previous, "上一首", 56.dp, 26.dp, playerBackdrop, shiftX = -5f) {
+                    player.previous()
+                }
+                Box(
+                    modifier = Modifier.size(72.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlassSurface(
+                        modifier = Modifier.size(72.dp),
+                        shape = CircleShape,
+                        role = GlassRole.Shell,
+                        backdropOverride = playerBackdrop,
+                        pressScale = 0.08f,
+                        onClick = { player.togglePlay() },
+                    ) {
+                        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                            AnimatedContent(
+                                targetState = state.isPlaying,
+                                transitionSpec = {
+                                    (fadeIn(tween(150)) + scaleIn(tween(200), initialScale = 0.68f))
+                                        .togetherWith(
+                                            fadeOut(tween(100)) + scaleOut(tween(140), targetScale = 0.68f),
+                                        )
+                                },
+                                label = "play-icon",
+                            ) { playing ->
+                                Icon(
+                                    if (playing) MeloIcons.Pause else MeloIcons.Play,
+                                    contentDescription = if (playing) "暂停" else "播放",
+                                    tint = onGlassColor(),
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                        }
                     }
-                    player.setMode(next)
-                },
-            )
+                }
+                ControlButton(MeloIcons.Next, "下一首", 56.dp, 26.dp, playerBackdrop, shiftX = 5f) {
+                    player.next()
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Box(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 22.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    BottomAction(
+                        icon = MeloIcons.Lyrics, label = "歌词", active = showLyrics,
+                        backdrop = playerBackdrop,
+                    ) { showLyrics = !showLyrics; showQueue = false; showQuality = false }
+                    BottomAction(
+                        icon = MeloIcons.Quality,
+                        label = when (state.quality) {
+                            "standard" -> "标准"
+                            "lossless" -> "无损"
+                            else -> "高品质"
+                        },
+                        active = showQuality,
+                        backdrop = playerBackdrop,
+                    ) { showQuality = !showQuality }
+                    BottomAction(
+                        icon = MeloIcons.List, label = "队列", active = showQueue,
+                        backdrop = playerBackdrop,
+                    ) { showQueue = !showQueue; showLyrics = false; showQuality = false }
+                    BottomAction(
+                        icon = when (state.mode) {
+                            PlayMode.SHUFFLE -> MeloIcons.Shuffle
+                            PlayMode.REPEAT_ONE -> MeloIcons.RepeatOne
+                            PlayMode.SEQUENCE -> MeloIcons.Repeat
+                        },
+                        label = when (state.mode) {
+                            PlayMode.SHUFFLE -> "随机"
+                            PlayMode.REPEAT_ONE -> "单曲"
+                            PlayMode.SEQUENCE -> "顺序"
+                        },
+                        active = state.mode != PlayMode.SEQUENCE,
+                        backdrop = playerBackdrop,
+                    ) {
+                        val next = when (state.mode) {
+                            PlayMode.SEQUENCE -> PlayMode.SHUFFLE
+                            PlayMode.SHUFFLE -> PlayMode.REPEAT_ONE
+                            PlayMode.REPEAT_ONE -> PlayMode.SEQUENCE
+                        }
+                        player.setMode(next)
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showQuality,
+                    enter = fadeIn(tween(200)) + scaleIn(
+                        spring(dampingRatio = 0.78f, stiffness = 380f),
+                        initialScale = 0.82f,
+                    ) + slideInVertically(tween(260)) { it / 3 },
+                    exit = fadeOut(tween(160)) + scaleOut(tween(180), targetScale = 0.9f),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(bottom = 86.dp),
+                ) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        role = GlassRole.Popover,
+                        backdropOverride = playerBackdrop,
+                    ) {
+                        Row(
+                            Modifier.padding(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf("standard" to "标准", "high" to "高品质", "lossless" to "无损")
+                                .forEach { (quality, label) ->
+                                    val selected = state.quality == quality
+                                    GlassSurface(
+                                        shape = CircleShape,
+                                        role = GlassRole.Card,
+                                        backdropOverride = playerBackdrop,
+                                        fillAlpha = if (selected) 1.6f else 0.7f,
+                                        onClick = {
+                                            player.setQuality(quality)
+                                            viewModel.updateSettings { it.copy(quality = quality) }
+                                            showQuality = false
+                                        },
+                                    ) {
+                                        Text(
+                                            label,
+                                            color = if (selected) GlassTokens.accent else onGlassColor(),
+                                            fontSize = 14.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                        )
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun LyricsView(viewModel: MainViewModel, positionMs: Long, onSeek: (Long) -> Unit) {
-    val lyrics by viewModel.lyrics.collectAsState()
-    val listState = rememberLazyListState()
-    val lines = lyrics?.lines.orEmpty()
-    val currentIndex = lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
-    LaunchedEffect(currentIndex) {
-        if (lines.isNotEmpty()) listState.animateScrollToItem(currentIndex.coerceIn(0, lines.lastIndex))
+private fun CoverArt(track: Track, isPlaying: Boolean) {
+    val env = LocalGlass.current
+    val context = LocalContext.current
+    val coverScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.88f,
+        animationSpec = if (env.reduceMotion) snap()
+        else spring(dampingRatio = 0.72f, stiffness = 210f),
+        label = "cover-scale",
+    )
+    AnimatedContent(
+        targetState = track,
+        transitionSpec = {
+            (fadeIn(tween(420)) + scaleIn(tween(460), initialScale = 0.94f))
+                .togetherWith(fadeOut(tween(300)) + scaleOut(tween(340), targetScale = 1.03f))
+        },
+        label = "cover",
+    ) { current ->
+        val request = remember(current.artworkUrl) {
+            current.artworkUrl?.let { ImageRequest.Builder(context).data(it).crossfade(360).build() }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    scaleX = coverScale
+                    scaleY = coverScale
+                }
+                .shadow(
+                    elevation = if (isPlaying) 36.dp else 14.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.35f),
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .background(onGlassColor().copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (request != null) {
+                AsyncImage(
+                    request, null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(MeloIcons.Music, null, tint = onGlassColor().copy(alpha = 0.6f), modifier = Modifier.size(88.dp))
+            }
+        }
     }
-    if (lines.isEmpty()) {
+}
+
+@Composable
+private fun ControlButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    size: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    backdrop: com.kyant.backdrop.Backdrop,
+    shiftX: Float,
+    onClick: () -> Unit,
+) {
+    val (pulse, trigger) = rememberPressPulse()
+    GlassSurface(
+        modifier = Modifier.size(size).graphicsLayer {
+            val s = 1f - 0.10f * pulse.value
+            scaleX = s
+            scaleY = s
+            translationX = shiftX * pulse.value * density
+        },
+        shape = CircleShape,
+        role = GlassRole.Shell,
+        backdropOverride = backdrop,
+        pressScale = 0.06f,
+        onClick = { trigger(); onClick() },
+    ) {
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Icon(icon, description, tint = onGlassColor(), modifier = Modifier.size(iconSize))
+        }
+    }
+}
+
+@Composable
+private fun BottomAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    backdrop: com.kyant.backdrop.Backdrop,
+    onClick: () -> Unit,
+) {
+    val tint by animateColorAsState(
+        targetValue = if (active) GlassTokens.accent else onGlassColor(),
+        animationSpec = tween(220),
+        label = "bottom-action-tint",
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        GlassSurface(
+            modifier = Modifier.size(48.dp),
+            shape = CircleShape,
+            role = GlassRole.Shell,
+            backdropOverride = backdrop,
+            fillAlpha = if (active) 1.45f else 1f,
+            pressScale = 0.08f,
+            onClick = onClick,
+        ) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = tint.copy(alpha = 0.9f), fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun QueueView(
+    queue: List<Track>,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    onPlayIndex: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onMove: (Int, Int) -> Unit,
+) {
+    if (queue.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("暂无歌词", color = onGlassColor().copy(alpha = 0.6f), fontSize = 16.sp)
+            Text("队列是空的", color = secondaryGlassColor(), fontSize = 16.sp)
         }
         return
     }
     LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxWidth().height(420.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(lines, key = { index, _ -> index }, contentType = { _, _ -> "lyric" }) { index, line ->
-            val active = index == currentIndex
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth().clickable { onSeek(line.timeMs) },
+        itemsIndexed(
+            queue,
+            key = { _, item -> item.stableId },
+            contentType = { _, _ -> "queue-track" },
+        ) { index, item ->
+            Row(
+                Modifier.animateItem(
+                    fadeInSpec = tween(240),
+                    placementSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                    fadeOutSpec = tween(180),
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    line.text,
-                    color = if (active) onGlassColor() else onGlassColor().copy(alpha = 0.45f),
-                    fontSize = if (active) 20.sp else 16.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
+                Box(Modifier.weight(1f)) {
+                    TrackRow(
+                        track = item,
+                        isCurrent = index == currentIndex,
+                        isPlaying = isPlaying,
+                        onClick = { onPlayIndex(index) },
+                        onMore = { onRemove(index) },
+                    )
+                }
+                Column {
+                    Text(
+                        "↑", color = secondaryGlassColor(), fontSize = 15.sp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = index > 0) { onMove(index, index - 1) }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        "↓", color = secondaryGlassColor(), fontSize = 15.sp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = index < queue.lastIndex) { onMove(index, index + 1) }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsView(
+    viewModel: MainViewModel,
+    positionMs: Long,
+    showTranslation: Boolean,
+    onToggleTranslation: () -> Unit,
+    onSeek: (Long) -> Unit,
+) {
+    val env = LocalGlass.current
+    val lyrics by viewModel.lyrics.collectAsState()
+    val listState = rememberLazyListState()
+    val lines = lyrics?.lines.orEmpty()
+    val currentIndex = if (lines.isEmpty()) 0
+    else lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+    val hasTranslation = lines.any { it.translation != null }
+
+    LaunchedEffect(currentIndex, lines.size) {
+        if (lines.isNotEmpty()) {
+            val viewport = listState.layoutInfo.viewportSize.height
+            listState.animateScrollToItem(
+                index = currentIndex.coerceIn(0, lines.lastIndex),
+                scrollOffset = -(viewport / 2 - 60),
+            )
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (hasTranslation) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                GlassSurface(
+                    shape = CircleShape,
+                    role = GlassRole.Card,
+                    fillAlpha = if (showTranslation) 1.4f else 0.8f,
+                    onClick = onToggleTranslation,
+                ) {
+                    Text(
+                        "翻译", color = onGlassColor(), fontSize = 12.sp,
+                        fontWeight = if (showTranslation) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        if (lines.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("暂无歌词", color = secondaryGlassColor(), fontSize = 16.sp)
+            }
+            return@Column
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 120.dp),
+        ) {
+            itemsIndexed(lines, key = { index, _ -> index }, contentType = { _, _ -> "lyric" }) { index, line ->
+                val active = index == currentIndex
+                val fontSize by animateFloatAsState(
+                    targetValue = if (active) 21f else 16f,
+                    animationSpec = if (env.reduceMotion) snap()
+                    else spring(dampingRatio = 0.82f, stiffness = 320f),
+                    label = "lyric-size",
                 )
-                line.translation?.let {
-                    Text(it, color = onGlassColor().copy(alpha = 0.5f), fontSize = 13.sp, textAlign = TextAlign.Center)
+                val alpha by animateFloatAsState(
+                    targetValue = if (active) 1f else 0.42f,
+                    animationSpec = tween(300),
+                    label = "lyric-alpha",
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            this.alpha = alpha
+                            val s = if (active) 1f else 0.97f
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSeek(line.timeMs) }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        line.text,
+                        color = onGlassColor(),
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.35f).sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                    AnimatedVisibility(
+                        visible = showTranslation && line.translation != null,
+                        enter = fadeIn(tween(240)),
+                        exit = fadeOut(tween(160)),
+                    ) {
+                        Text(
+                            line.translation.orEmpty(),
+                            color = onGlassColor().copy(alpha = 0.75f),
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

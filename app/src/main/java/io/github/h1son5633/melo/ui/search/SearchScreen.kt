@@ -1,24 +1,46 @@
 package io.github.h1son5633.melo.ui.search
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,49 +51,241 @@ import io.github.h1son5633.melo.data.model.PlaylistSummary
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
-import io.github.h1son5633.melo.ui.glass.GlassButton
-import io.github.h1son5633.melo.ui.glass.GlassCard
+import io.github.h1son5633.melo.ui.glass.GlassChip
+import io.github.h1son5633.melo.ui.glass.GlassIconButton
+import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSearchField
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
+import io.github.h1son5633.melo.ui.glass.MeloIcons
+import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchScreen(viewModel: MainViewModel, onPlay: (List<Track>, Int) -> Unit, onOpenPlaylist: (PlaylistSummary) -> Unit, modifier: Modifier = Modifier) {
+fun SearchScreen(
+    viewModel: MainViewModel,
+    onPlay: (List<Track>, Int) -> Unit,
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    currentStableId: String? = null,
+    isPlaying: Boolean = false,
+) {
     val search by viewModel.search.collectAsState()
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text("搜索", color = onGlassColor(), fontSize = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 16.dp))
-        GlassSearchField(value = search.query, onValueChange = { viewModel.updateSearchQuery(it) }, placeholder = "搜索歌曲、专辑、歌手、歌单", modifier = Modifier.fillMaxWidth())
-        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
-        GlassSegmented(options = listOf("歌曲", "专辑", "歌手", "歌单"), selectedIndex = search.typeIndex, onSelect = { viewModel.updateSearchType(it) }, modifier = Modifier.fillMaxWidth())
-        GlassButton(onClick = { viewModel.performSearch() }, modifier = Modifier.padding(top = 12.dp)) { Text("搜索", color = onGlassColor(), fontSize = 15.sp) }
+    val sources = viewModel.sources
+    val sourceId by viewModel.sourceId.collectAsState()
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
 
-        if (search.tracks.isEmpty() && search.playlists.isEmpty() && search.history.isNotEmpty()) {
-            Text("搜索历史", color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                search.history.forEach { item ->
-                    GlassSurface(shape = RoundedCornerShape(18.dp), onClick = { viewModel.updateSearchQuery(item); viewModel.performSearch() }) { Text(item, color = onGlassColor(), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+    Column(modifier = modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).entrance(0, "search-header"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (onBack != null) {
+                GlassIconButton(MeloIcons.ChevronDown, "返回", onClick = onBack, size = 42.dp)
+            }
+            Text(
+                "搜索", color = onGlassColor(), fontSize = 34.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+            )
+        }
+        GlassSearchField(
+            value = search.query,
+            onValueChange = { viewModel.updateSearchQuery(it) },
+            placeholder = "搜索歌曲、专辑、歌手、歌单",
+            onSearch = { viewModel.performSearch() },
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).entrance(1, "search-field"),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().entrance(2, "search-segments"),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassSegmented(
+                options = listOf("歌曲", "专辑", "歌手", "歌单"),
+                selectedIndex = search.typeIndex,
+                onSelect = { viewModel.updateSearchType(it) },
+                modifier = Modifier.weight(1.6f),
+            )
+            GlassSegmented(
+                options = sources.map { it.displayName },
+                selectedIndex = sources.indexOfFirst { it.id == sourceId }.coerceAtLeast(0),
+                onSelect = { viewModel.selectSource(sources[it].id) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = search.loading,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(160)),
+        ) {
+            SearchLoading()
+        }
+
+        val showHistory = search.tracks.isEmpty() && search.playlists.isEmpty() &&
+            search.history.isNotEmpty() && !search.loading
+        AnimatedVisibility(
+            visible = showHistory,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(160)),
+        ) {
+            Column {
+                Text(
+                    "搜索历史", color = onGlassColor(), fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    search.history.forEachIndexed { index, item ->
+                        GlassChip(
+                            text = item,
+                            selected = false,
+                            onClick = {
+                                viewModel.updateSearchQuery(item)
+                                viewModel.performSearch()
+                            },
+                            modifier = Modifier.entrance(index, "history-$item"),
+                        )
+                    }
                 }
             }
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 190.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val showEmpty = !search.loading && search.query.isNotBlank() &&
+            search.tracks.isEmpty() && search.playlists.isEmpty()
+        AnimatedVisibility(
+            visible = showEmpty,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(160)),
+        ) {
+            GlassSurface(
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
+                role = GlassRole.Card,
+            ) {
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        MeloIcons.Search, null,
+                        tint = secondaryGlassColor(), modifier = Modifier.size(34.dp),
+                    )
+                    Text("没有找到结果", color = onGlassColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "换个关键词，或切换音源再试试",
+                        color = secondaryGlassColor(), fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 196.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (search.typeIndex == 3) {
-                items(search.playlists, key = { it.remoteId }, contentType = { "playlist" }) { playlist ->
-                    GlassCard(modifier = Modifier.fillMaxWidth(), fillAlpha = 0.55f, onClick = { onOpenPlaylist(playlist) }) {
-                        Row(Modifier.padding(12.dp)) {
-                            if (playlist.coverUrl != null) AsyncImage(playlist.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
-                            Column(Modifier.padding(start = 12.dp)) {
-                                Text(playlist.name, color = onGlassColor(), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${playlist.trackCount} 首", color = onGlassColor().copy(alpha = 0.65f), fontSize = 13.sp)
+                itemsIndexed(
+                    search.playlists,
+                    key = { _, playlist -> playlist.remoteId },
+                    contentType = { _, _ -> "playlist" },
+                ) { index, playlist ->
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth()
+                            .entrance(index, "search-pl-${playlist.remoteId}"),
+                        shape = RoundedCornerShape(22.dp),
+                        role = GlassRole.Card,
+                        fillAlpha = 0.72f,
+                        pressScale = 0.018f,
+                        onClick = { onOpenPlaylist(playlist) },
+                    ) {
+                        Row(
+                            Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(onGlassColor().copy(alpha = 0.08f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (playlist.coverUrl != null) {
+                                    AsyncImage(
+                                        playlist.coverUrl, null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                } else {
+                                    Icon(MeloIcons.Library, null, tint = secondaryGlassColor(), modifier = Modifier.size(24.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    playlist.name, color = onGlassColor(), fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOf(
+                                        if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
+                                        playlist.creator.takeIf { it.isNotBlank() },
+                                    ).filterNotNull().joinToString(" · "),
+                                    color = secondaryGlassColor(), fontSize = 13.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
             } else {
-                items(search.tracks, key = { it.stableId }, contentType = { "track" }) { track -> TrackRow(track = track, onClick = { onPlay(search.tracks, search.tracks.indexOf(track)) }) }
+                itemsIndexed(
+                    search.tracks,
+                    key = { _, track -> track.stableId },
+                    contentType = { _, _ -> "track" },
+                ) { index, track ->
+                    TrackRow(
+                        track = track,
+                        isCurrent = track.stableId == currentStableId,
+                        isPlaying = isPlaying,
+                        modifier = Modifier.entrance(index, "search-${track.stableId}"),
+                        onClick = { onPlay(search.tracks, index) },
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchLoading() {
+    val transition = rememberInfiniteTransition(label = "search-loading")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "search-loading-alpha",
+    )
+    Column(
+        Modifier.padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(4) {
+            Box(
+                Modifier.fillMaxWidth().height(76.dp)
+                    .graphicsLayer { this.alpha = alpha }
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.28f)),
+            )
         }
     }
 }

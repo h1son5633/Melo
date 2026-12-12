@@ -1,15 +1,21 @@
 package io.github.h1son5633.melo.ui.glass
 
-import androidx.compose.animation.core.Spring
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,48 +24,89 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+/**
+ * 磨砂玻璃令牌（规格 §3.1）。光学数值综合松果 chrome 实测配方
+ * （SongChromeReferenceMaterial 的 OpticalRecipe：壳 blur 3.5dp/bevel 11dp/
+ * refraction 18dp，透镜 blur 0.45dp/bevel 7dp/refraction 5dp，弹层 blur 8dp）
+ * 与 MusicOne 胶囊的白雾可读性（浅色白 α0.55、blur 20dp）：Melo 背景是彩色
+ * 渐变，纯清玻璃压不住文字，所以壳层 blur 提到 16dp 并铺白雾 wash，
+ * 折射与高光仍按松果数值走。
+ */
 object GlassTokens {
-    const val cornerSmoothing = 0.8f
+    const val cornerSmoothing = 0.8125f
     val cardCorner = 28.dp
     val sheetCorner = 32.dp
-    val smallBlur = 20.dp
-    val navBlur = 24.dp
-    val sheetBlur = 40.dp
+    val smallBlur = 14.dp
+    val navBlur = 16.dp
+    val sheetBlur = 24.dp
     const val lightFillAlpha = 0.34f
-    const val lightNavAlpha = 0.50f
-    const val darkFillAlpha = 0.10f
+    const val lightNavAlpha = 0.42f
+    const val darkFillAlpha = 0.16f
     const val darkOverlayAlpha = 0.18f
     const val highlightAlpha = 0.70f
     val onGlassLight = Color(0xFF1D2033)
     val onGlassDark = Color(0xFFFFFFFF)
+    val accent = Color(0xFF0A84FF)
     val shadowColor = Color(0xFF2A2A6E)
-    val contactShadowOffset = 2.dp
-    val contactShadowBlur = 4.dp
-    const val contactShadowAlpha = 0.18f
-    val floatingShadowOffset = 12.dp
-    val floatingShadowBlur = 32.dp
-    const val floatingShadowAlpha = 0.10f
 
-    fun pressSpring() = spring<Float>(dampingRatio = 0.55f, stiffness = 900f)
-    fun releaseSpring() = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow,
-    )
+    /** 按下弹簧：规格 response 0.24s / bounce 0.2 换算并保留可见回弹。 */
+    fun pressSpring() = spring<Float>(dampingRatio = 0.72f, stiffness = 650f)
+
+    /** 松手弹簧：规格 response 0.5s / bounce 0.42 换算。 */
+    fun releaseSpring() = spring<Float>(dampingRatio = 0.62f, stiffness = 380f)
+
+    /** 页面/弹层通用弹簧。 */
+    fun motionSpring() = spring<Float>(dampingRatio = 0.86f, stiffness = 320f)
+}
+
+enum class GlassRole { Shell, Lens, Popover, Card }
+
+private data class GlassRecipe(
+    val blurDp: Float,
+    val bevelDp: Float,
+    val refractionDp: Float,
+    val washLight: Float,
+    val washDark: Float,
+)
+
+private fun recipe(role: GlassRole): GlassRecipe = when (role) {
+    GlassRole.Shell -> GlassRecipe(16f, 11f, 18f, 0.40f, 0.34f)
+    GlassRole.Lens -> GlassRecipe(1.5f, 7f, 6f, 0.30f, 0.16f)
+    GlassRole.Popover -> GlassRecipe(24f, 12f, 18f, 0.52f, 0.46f)
+    GlassRole.Card -> GlassRecipe(14f, 10f, 14f, 0.34f, 0.28f)
 }
 
 data class GlassEnvironment(
@@ -67,33 +114,24 @@ data class GlassEnvironment(
     val strength: Float = 0.7f,
     val reduceMotion: Boolean = false,
     val reduceTransparency: Boolean = false,
+    /** 背景渐变采样层，页内卡片用。 */
+    val backdrop: Backdrop? = null,
+    /** 背景+页面内容采样层，底栏/迷你播放器/弹层等浮层用。 */
+    val chromeBackdrop: Backdrop? = null,
 )
 
 val LocalGlass = compositionLocalOf { GlassEnvironment(dark = false) }
 
 @Composable
-fun rememberGlassEnvironment(
-    darkTheme: Boolean,
-    strength: Float,
-    reduceMotion: Boolean,
-    reduceTransparency: Boolean,
-): GlassEnvironment {
-    val dark = when (darkTheme) { true -> true; false -> isSystemInDarkTheme() }
-    return GlassEnvironment(dark, strength, reduceMotion, reduceTransparency)
-}
-
-@Composable
 fun fillColor(alphaBoost: Float = 1f): Color {
     val env = LocalGlass.current
-    val legacyBoost = if (android.os.Build.VERSION.SDK_INT < 31) 1.25f else 1f
-    val base = if (env.reduceTransparency) {
+    return if (env.reduceTransparency) {
         if (env.dark) Color(0xFF23233A) else Color(0xFFF2F2F7)
     } else if (env.dark) {
-        Color.White.copy(alpha = (GlassTokens.darkFillAlpha * alphaBoost * legacyBoost).coerceIn(0f, 0.32f))
+        Color(0xFF1A1C2E).copy(alpha = (GlassTokens.darkFillAlpha + 0.22f) * alphaBoost)
     } else {
-        Color.White.copy(alpha = ((GlassTokens.lightFillAlpha + env.strength * 0.1f) * alphaBoost * legacyBoost).coerceIn(0f, 0.68f))
+        Color.White.copy(alpha = (GlassTokens.lightFillAlpha + env.strength * 0.12f) * alphaBoost)
     }
-    return base
 }
 
 @Composable
@@ -103,14 +141,128 @@ fun onGlassColor(): Color {
 }
 
 @Composable
-fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun secondaryGlassColor(): Color = onGlassColor().copy(alpha = 0.60f)
+
+/**
+ * 松果 glassOutlineShadow 移植（GlassOpticsAndBackdrop.kt:250-276）：
+ * 透明玻璃不能用 elevation 阴影（会在内部留矩形块），用三层轮廓描边
+ * 只画 rim 外侧。加在 drawBackdrop 之外，父容器不要 clip 外扩部分。
+ */
+fun Modifier.glassOutlineShadow(shape: Shape, strength: () -> Float = { 1f }): Modifier =
+    drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val interior = Path().apply {
+            when (outline) {
+                is Outline.Rectangle -> addRect(outline.rect)
+                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                is Outline.Generic -> addPath(outline.path)
+            }
+        }
+        val layers = listOf(14f to 0.018f, 9f to 0.025f, 4f to 0.035f).map { (width, alpha) ->
+            Stroke(width.dp.toPx()) to alpha
+        }
+        onDrawBehind {
+            val opacity = strength().coerceIn(0f, 1f)
+            if (opacity > 0f) clipPath(interior, ClipOp.Difference) {
+                translate(0f, 2.dp.toPx()) {
+                    layers.forEach { (stroke, alpha) ->
+                        drawOutline(outline, Color.Black.copy(alpha = alpha * opacity), style = stroke)
+                    }
+                }
+            }
+        }
+    }
+
+/**
+ * 真玻璃修饰符：Kyant drawBackdrop 实时采样（vibrancy → blur → lens 折射），
+ * 参数来自松果 OpticalRecipe。API 26–30 或减少透明度时降级为高不透明乳白
+ * （规格 §3.5，实心色借松果 Efficient 档 #F4F4F4/#282828）。
+ * [thickness] 以 lambda 传入、只在 effects/draw 阶段读取，按下加深不触发重组。
+ */
+@Composable
+fun Modifier.meloGlass(
+    shape: Shape,
+    role: GlassRole = GlassRole.Card,
+    backdropOverride: Backdrop? = null,
+    thickness: () -> Float = { 1f },
+    washScale: Float = 1f,
+): Modifier {
     val env = LocalGlass.current
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "bg-drift")
+    val backdrop = backdropOverride ?: when (role) {
+        GlassRole.Shell, GlassRole.Popover -> env.chromeBackdrop ?: env.backdrop
+        else -> env.backdrop ?: env.chromeBackdrop
+    }
+    if (env.reduceTransparency || Build.VERSION.SDK_INT < 31 || backdrop == null) {
+        val fill = if (env.reduceTransparency) {
+            if (env.dark) Color(0xFF23233A) else Color(0xFFF2F2F7)
+        } else if (env.dark) {
+            Color(0xFF282828).copy(alpha = 0.86f)
+        } else {
+            Color(0xFFF4F4F4).copy(alpha = 0.86f)
+        }
+        val highlight = Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = if (env.dark) 0.35f else GlassTokens.highlightAlpha),
+                Color.White.copy(alpha = 0f),
+                Color.Black.copy(alpha = 0.06f),
+            ),
+        )
+        return this
+            .glassOutlineShadow(shape)
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, highlight, shape)
+    }
+    val r = recipe(role)
+    val strength = env.strength.coerceIn(0f, 1f)
+    val blurDp = r.blurDp * (0.45f + 0.85f * strength)
+    val wash = (if (env.dark) r.washDark else r.washLight) * washScale *
+        (1.25f - 0.45f * strength)
+    val dark = env.dark
+    return this
+        .glassOutlineShadow(shape)
+        .drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                val t = thickness().coerceIn(0f, 1.8f)
+                vibrancy()
+                blur((blurDp * if (t == 0f) 0f else 1f).dp.toPx())
+                if (Build.VERSION.SDK_INT >= 33) {
+                    lens((r.bevelDp * t).dp.toPx(), (r.refractionDp * t).dp.toPx())
+                }
+            },
+            highlight = {
+                Highlight(
+                    width = 1.2.dp,
+                    blurRadius = 0.65.dp,
+                    style = HighlightStyle.Ambient(intensity = if (dark) 0.48f else 0.40f),
+                ).copy(alpha = (thickness().coerceIn(0f, 1.8f) * 0.85f).coerceAtMost(1f))
+            },
+            shadow = null,
+            onDrawSurface = {
+                val base = if (dark) Color(0xFF14162A) else Color.White
+                drawRect(base.copy(alpha = wash.coerceIn(0f, 0.85f)))
+                if (dark) drawRect(Color.Black.copy(alpha = GlassTokens.darkOverlayAlpha * 0.5f))
+            },
+        )
+}
+
+/**
+ * 背景美术层（规格 §3.2）：斜向渐变 + 3 个缓慢漂移光斑（周期 48s）。
+ * 漂移在 graphicsLayer 阶段读取，不触发整树重组；减少动效时停转。
+ * 本层会被 layerBackdrop 录制为页内玻璃的采样源。
+ */
+@Composable
+fun MeloBackgroundArt(modifier: Modifier = Modifier) {
+    val env = LocalGlass.current
+    val transition = rememberInfiniteTransition(label = "bg-drift")
     val drift by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(48_000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(48_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
         ),
         label = "drift",
     )
@@ -120,70 +272,89 @@ fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.
         listOf(Color(0xFFBFD9FF), Color(0xFFE3C9FF), Color(0xFFFFDCC2))
     }
     val blobAlpha = if (env.dark) 0.22f else 0.35f
+    val blobs = listOf(Color(0xFF8FB8FF), Color(0xFFD9A7FF), Color(0xFFFFC9A3))
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(1200f, 1600f))),
     ) {
-        val blobs = listOf(Color(0xFF8FB8FF), Color(0xFFD9A7FF), Color(0xFFFFC9A3))
         blobs.forEachIndexed { index, color ->
-            val dx = sin((drift * 6.28f) + index * 2.1f) * 40f
-            val dy = sin((drift * 6.28f) + index * 1.3f + 1f) * 30f
             Box(
                 modifier = Modifier
-                    .offset(x = (index * 120).dp + dx.dp, y = (index * 180 + 40).dp + dy.dp)
+                    .offset(x = (index * 120).dp, y = (index * 180 + 40).dp)
+                    .graphicsLayer {
+                        if (!env.reduceMotion) {
+                            translationX = sin(drift * 6.28f + index * 2.1f) * 40f * density
+                            translationY = sin(drift * 6.28f + index * 1.3f + 1f) * 30f * density
+                        }
+                    }
                     .fillMaxSize(0.7f)
                     .blur(120.dp)
-                    .background(Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)), CircleShape),
+                    .background(
+                        Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)),
+                        CircleShape,
+                    ),
             )
         }
+    }
+}
+
+/** 兼容旧调用：背景 + 内容。 */
+@Composable
+fun MeloBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.fillMaxSize()) {
+        MeloBackgroundArt()
         content()
     }
 }
 
+/**
+ * 玻璃表面：真 backdrop 模糊+折射（API 31+），按下鼓起放大（松果方向）
+ * + 光学厚度加深，松手弹簧回弹。所有可点玻璃统一走这里。
+ */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(GlassTokens.cardCorner),
+    role: GlassRole = GlassRole.Card,
     fillAlpha: Float = 1f,
     blurRadius: Dp = GlassTokens.smallBlur,
+    backdropOverride: Backdrop? = null,
+    pressScale: Float = 0.035f,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val env = LocalGlass.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val targetScale = if (pressed && onClick != null) 0.96f else 1f
-    val scale by animateFloatAsState(
-        targetValue = targetScale,
-        animationSpec = if (env.reduceMotion) androidx.compose.animation.core.snap()
-        else if (pressed) GlassTokens.pressSpring() else GlassTokens.releaseSpring(),
-        label = "glass-press",
-    )
-    val fill = fillColor(fillAlpha)
-    val highlight = Brush.linearGradient(
-        listOf(
-            Color.White.copy(alpha = if (env.dark) 0.35f else GlassTokens.highlightAlpha),
-            Color.White.copy(alpha = 0f),
-            Color.Black.copy(alpha = 0.06f),
-        ),
-    )
+    val press = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (onClick == null) return@LaunchedEffect
+        if (env.reduceMotion) {
+            press.snapTo(if (pressed) 1f else 0f)
+        } else {
+            press.animateTo(
+                if (pressed) 1f else 0f,
+                if (pressed) GlassTokens.pressSpring() else GlassTokens.releaseSpring(),
+            )
+        }
+    }
     var base = modifier
-        .scale(scale)
-        .shadow(
-            elevation = GlassTokens.contactShadowOffset, shape = shape, clip = false,
-            ambientColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.contactShadowAlpha),
-            spotColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.contactShadowAlpha),
+        .graphicsLayer {
+            val s = 1f + pressScale * press.value
+            scaleX = s
+            scaleY = s
+        }
+        .meloGlass(
+            shape = shape,
+            role = role,
+            backdropOverride = backdropOverride,
+            thickness = { 1f + 0.45f * press.value },
+            washScale = fillAlpha,
         )
-        .shadow(
-            elevation = GlassTokens.floatingShadowOffset, shape = shape, clip = false,
-            ambientColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.floatingShadowAlpha),
-            spotColor = GlassTokens.shadowColor.copy(alpha = GlassTokens.floatingShadowAlpha),
-        )
-        .clip(shape)
-        .background(fill)
-    base = base.border(1.dp, highlight, shape)
-    if (onClick != null) base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+    if (onClick != null) {
+        base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+    }
     Box(modifier = base, content = content)
 }
 
@@ -191,8 +362,75 @@ fun GlassSurface(
 fun GlassCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
+    role: GlassRole = GlassRole.Shell,
+    backdropOverride: Backdrop? = null,
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    GlassSurface(modifier = modifier.size(size), shape = CircleShape, onClick = onClick, content = content)
+    GlassSurface(
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        role = role,
+        backdropOverride = backdropOverride,
+        pressScale = 0.07f,
+        onClick = onClick,
+        content = content,
+    )
+}
+
+/**
+ * 列表/卡片入场：淡入 + 上移 16dp，弹簧落位，按 index 交错延迟。
+ * 动画值在 graphicsLayer 阶段读取；减少动效时直接到位。
+ */
+@Composable
+fun Modifier.entrance(index: Int = 0, key: Any? = null): Modifier {
+    val env = LocalGlass.current
+    val progress = remember(key) { Animatable(if (env.reduceMotion) 1f else 0f) }
+    LaunchedEffect(key) {
+        if (env.reduceMotion) {
+            progress.snapTo(1f)
+        } else if (progress.value < 1f) {
+            delay((index.coerceIn(0, 10) * 45).toLong())
+            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 300f))
+        }
+    }
+    return this.graphicsLayer {
+        val p = progress.value
+        alpha = p.coerceIn(0f, 1f)
+        translationY = (1f - p) * 16.dp.toPx()
+        val s = 0.97f + 0.03f * p
+        scaleX = s
+        scaleY = s
+    }
+}
+
+/** 按压脉冲（MusicOne PlaybackControlButton）：点击后 snap 到 1 再衰减。 */
+@Composable
+fun rememberPressPulse(): Pair<Animatable<Float, *>, () -> Unit> {
+    val env = LocalGlass.current
+    val pulse = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val trigger: () -> Unit = {
+        if (!env.reduceMotion) {
+            scope.launch {
+                pulse.snapTo(1f)
+                pulse.animateTo(
+                    0f,
+                    tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                )
+            }
+        }
+    }
+    return pulse to trigger
+}
+
+@Composable
+fun animateGlassFloat(target: Float, label: String): Float {
+    val env = LocalGlass.current
+    val value by animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (env.reduceMotion) snap() else GlassTokens.motionSpring(),
+        label = label,
+    )
+    return value
 }
