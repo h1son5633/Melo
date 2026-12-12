@@ -215,9 +215,9 @@ fun NowPlayingScreen(
         ) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(
-                    MeloIcons.ChevronDown, "关闭", onClick = onClose, size = 42.dp,
-                    backdropOverride = playerBackdrop,
+                ControlButton(
+                    MeloIcons.ChevronDown, "关闭", 42.dp, 26.dp, playerBackdrop, shiftX = 0f,
+                    onClick = onClose,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -307,17 +307,19 @@ fun NowPlayingScreen(
                     animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
                     label = "heart-scale",
                 )
-                GlassIconButton(
-                    icon = if (isFavorite) MeloIcons.HeartFilled else MeloIcons.Heart,
-                    contentDescription = "喜欢",
-                    tint = if (isFavorite) Color(0xFFFF375F) else null,
-                    modifier = Modifier.graphicsLayer {
+                Box(
+                    Modifier.graphicsLayer {
                         scaleX = heartScale
                         scaleY = heartScale
                     },
-                    backdropOverride = playerBackdrop,
-                    onClick = { viewModel.toggleFavorite(track) },
-                )
+                ) {
+                    ControlButton(
+                        icon = if (isFavorite) MeloIcons.HeartFilled else MeloIcons.Heart,
+                        description = "喜欢", size = 44.dp, iconSize = 26.dp,
+                        backdrop = playerBackdrop, shiftX = 0f,
+                        tint = if (isFavorite) Color(0xFFFF375F) else null,
+                    ) { viewModel.toggleFavorite(track) }
+                }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -353,22 +355,24 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ControlButton(MeloIcons.Previous, "上一首", 56.dp, 26.dp, playerBackdrop, shiftX = -5f) {
+                ControlButton(
+                    MeloIcons.Quality, "音质", 48.dp, 24.dp, playerBackdrop, shiftX = 0f,
+                    tint = if (showQuality) GlassTokens.accent else null,
+                ) { showQuality = !showQuality }
+                ControlButton(MeloIcons.Previous, "上一首", 64.dp, 36.dp, playerBackdrop, shiftX = -7f) {
                     player.previous()
                 }
                 Box(
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(76.dp).clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember {
+                                androidx.compose.foundation.interaction.MutableInteractionSource()
+                            },
+                            indication = null,
+                        ) { player.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    GlassSurface(
-                        modifier = Modifier.size(72.dp),
-                        shape = CircleShape,
-                        role = GlassRole.Shell,
-                        backdropOverride = playerBackdrop,
-                        pressScale = 0.08f,
-                        onClick = { player.togglePlay() },
-                    ) {
-                        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
                             AnimatedContent(
                                 targetState = state.isPlaying,
                                 transitionSpec = {
@@ -383,14 +387,30 @@ fun NowPlayingScreen(
                                     if (playing) MeloIcons.Pause else MeloIcons.Play,
                                     contentDescription = if (playing) "暂停" else "播放",
                                     tint = onGlassColor(),
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(48.dp),
                                 )
                             }
-                        }
                     }
                 }
-                ControlButton(MeloIcons.Next, "下一首", 56.dp, 26.dp, playerBackdrop, shiftX = 5f) {
+                ControlButton(MeloIcons.Next, "下一首", 64.dp, 36.dp, playerBackdrop, shiftX = 7f) {
                     player.next()
+                }
+                ControlButton(
+                    icon = when (state.mode) {
+                        PlayMode.SHUFFLE -> MeloIcons.Shuffle
+                        PlayMode.REPEAT_ONE -> MeloIcons.RepeatOne
+                        PlayMode.SEQUENCE -> MeloIcons.Repeat
+                    },
+                    description = "播放模式", size = 48.dp, iconSize = 24.dp,
+                    backdrop = playerBackdrop, shiftX = 0f,
+                    tint = if (state.mode != PlayMode.SEQUENCE) GlassTokens.accent else null,
+                ) {
+                    val next = when (state.mode) {
+                        PlayMode.SEQUENCE -> PlayMode.SHUFFLE
+                        PlayMode.SHUFFLE -> PlayMode.REPEAT_ONE
+                        PlayMode.REPEAT_ONE -> PlayMode.SEQUENCE
+                    }
+                    player.setMode(next)
                 }
             }
 
@@ -398,47 +418,16 @@ fun NowPlayingScreen(
             Box(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 22.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     BottomAction(
                         icon = MeloIcons.Lyrics, label = "歌词", active = showLyrics,
                         backdrop = playerBackdrop,
                     ) { showLyrics = !showLyrics; showQueue = false; showQuality = false }
                     BottomAction(
-                        icon = MeloIcons.Quality,
-                        label = when (state.quality) {
-                            "standard" -> "标准"
-                            "lossless" -> "无损"
-                            else -> "高品质"
-                        },
-                        active = showQuality,
-                        backdrop = playerBackdrop,
-                    ) { showQuality = !showQuality }
-                    BottomAction(
                         icon = MeloIcons.List, label = "队列", active = showQueue,
                         backdrop = playerBackdrop,
                     ) { showQueue = !showQueue; showLyrics = false; showQuality = false }
-                    BottomAction(
-                        icon = when (state.mode) {
-                            PlayMode.SHUFFLE -> MeloIcons.Shuffle
-                            PlayMode.REPEAT_ONE -> MeloIcons.RepeatOne
-                            PlayMode.SEQUENCE -> MeloIcons.Repeat
-                        },
-                        label = when (state.mode) {
-                            PlayMode.SHUFFLE -> "随机"
-                            PlayMode.REPEAT_ONE -> "单曲"
-                            PlayMode.SEQUENCE -> "顺序"
-                        },
-                        active = state.mode != PlayMode.SEQUENCE,
-                        backdrop = playerBackdrop,
-                    ) {
-                        val next = when (state.mode) {
-                            PlayMode.SEQUENCE -> PlayMode.SHUFFLE
-                            PlayMode.SHUFFLE -> PlayMode.REPEAT_ONE
-                            PlayMode.REPEAT_ONE -> PlayMode.SEQUENCE
-                        }
-                        player.setMode(next)
-                    }
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showQuality,
@@ -564,25 +553,29 @@ private fun ControlButton(
     iconSize: androidx.compose.ui.unit.Dp,
     backdrop: com.kyant.backdrop.Backdrop,
     shiftX: Float,
+    tint: Color? = null,
     onClick: () -> Unit,
 ) {
+    // MusicOne 式：图标直接呈现，无玻璃圆底衬；按下缩放 + 方向位移保留
     val (pulse, trigger) = rememberPressPulse()
-    GlassSurface(
-        modifier = Modifier.size(size).graphicsLayer {
-            val s = 1f - 0.10f * pulse.value
-            scaleX = s
-            scaleY = s
-            translationX = shiftX * pulse.value * density
-        },
-        shape = CircleShape,
-        role = GlassRole.Shell,
-        backdropOverride = backdrop,
-        pressScale = 0.06f,
-        onClick = { trigger(); onClick() },
+    Box(
+        modifier = Modifier.size(size)
+            .graphicsLayer {
+                val sc = 1f - 0.14f * pulse.value
+                scaleX = sc
+                scaleY = sc
+                translationX = shiftX * pulse.value * density
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember {
+                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                },
+                indication = null,
+            ) { trigger(); onClick() },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            Icon(icon, description, tint = onGlassColor(), modifier = Modifier.size(iconSize))
-        }
+        Icon(icon, description, tint = tint ?: onGlassColor(), modifier = Modifier.size(iconSize))
     }
 }
 
@@ -599,21 +592,26 @@ private fun BottomAction(
         animationSpec = tween(220),
         label = "bottom-action-tint",
     )
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        GlassSurface(
-            modifier = Modifier.size(48.dp),
-            shape = CircleShape,
-            role = GlassRole.Shell,
-            backdropOverride = backdrop,
-            fillAlpha = if (active) 1.45f else 1f,
-            pressScale = 0.08f,
-            onClick = onClick,
-        ) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(icon, label, tint = tint, modifier = Modifier.size(22.dp))
+    val (pulse, trigger) = rememberPressPulse()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.size(width = 64.dp, height = 56.dp)
+            .graphicsLayer {
+                val sc = 1f - 0.12f * pulse.value
+                scaleX = sc
+                scaleY = sc
             }
-        }
-        Spacer(Modifier.height(4.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = remember {
+                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                },
+                indication = null,
+            ) { trigger(); onClick() },
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(3.dp))
         Text(label, color = tint.copy(alpha = 0.9f), fontSize = 11.sp)
     }
 }
