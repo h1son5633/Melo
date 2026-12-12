@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -74,7 +76,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 歌单/专辑详情页（照 Apple Music 截图结构）：
+ * 歌单/专辑详情页（Apple Music 逆向骨架的 Compose 等效）：
+ * - playlist_fragment_main_view 最外层 BlurTarget → Melo 场景层共享 layerBackdrop，
+ *   本页在场景层内，底栏/圆按钮玻璃真采样本页背景；
+ * - epoxy_layout_collection_page_uber_header → 3:4 全宽头图 + 动态封面模糊层 +
+ *   渐变遮罩融进整页染色（官方歌单形态）；
+ * - CoordinatorLayout/AppBarLayout/CollapsingToolbarLayout → LazyColumn 滚动驱动
+ *   头图视差缩放渐隐、标题收进顶栏；
+ * - PlaylistPageController 分段拼装 → LazyColumn 依次 header/按钮组/简介/歌曲行；
+ * - 服务端 bgColor/textColor → 封面本地 Palette 取色等效，整页/播放胶囊/玻璃统一跟随。
+ * 截图结构同时满足：
  * 封面取色沉浸式全屏背景、文字随明暗反色；顶部玻璃圆按钮（返回/分享/更多）；
  * 全幅大图头部渐变融进背景色，标题居中；随机圆钮 + 大胶囊播放 + 收藏圆钮；
  * 简介后曲目列表（小封面 + 排名 + 歌名/歌手 + ⋯ + 细分隔线）；
@@ -180,7 +191,7 @@ fun PlaylistScreen(
         ) {
             item(key = "hero", contentType = "hero") {
                 Box(
-                    Modifier.fillMaxWidth().height(470.dp),
+                    Modifier.fillMaxWidth().aspectRatio(0.78f),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     // 全幅大图，视差 + 渐隐
@@ -194,6 +205,15 @@ fun PlaylistScreen(
                         },
                     ) {
                         if (playlist.coverUrl != null) {
+                            // 动态封面层：放大模糊的封面铺底
+                            AsyncImage(
+                                model = playlist.coverUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                                    .graphicsLayer { scaleX = 1.35f; scaleY = 1.35f }
+                                    .blur(48.dp),
+                            )
                             AsyncImage(
                                 model = remember(playlist.coverUrl) {
                                     ImageRequest.Builder(context)
@@ -419,7 +439,7 @@ fun PlaylistScreen(
             Spacer(Modifier.size(10.dp))
             Box {
                 TopCircleButton(MeloIcons.MoreVertical, "更多", ink) { showMenu = !showMenu }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showMenu,
                     enter = fadeIn(tween(200)) + scaleIn(
                         spring(dampingRatio = 0.8f, stiffness = 380f),
