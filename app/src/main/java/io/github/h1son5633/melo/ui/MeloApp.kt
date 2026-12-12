@@ -225,7 +225,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     .layerBackdrop(sceneBackdrop),
             ) {
                 Box(Modifier.fillMaxSize().layerBackdrop(bgBackdrop)) {
-                    MeloBackgroundArt()
+                    MeloBackgroundArt(artworkUrl = playerState.current?.artworkUrl)
                 }
 
                 HorizontalPager(
@@ -290,7 +290,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     exit = fadeOut(tween(200)) + scaleOut(tween(240), targetScale = 0.96f),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        MeloBackgroundArt()
+                        MeloBackgroundArt(artworkUrl = playerState.current?.artworkUrl)
                         SettingsScreen(
                             viewModel = viewModel,
                             onLoginClick = { showAuth = true },

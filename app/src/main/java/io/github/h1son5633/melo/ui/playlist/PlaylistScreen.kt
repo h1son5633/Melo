@@ -318,7 +318,6 @@ fun PlaylistScreen(
                     }
                     Box(
                         modifier = Modifier.size(width = 160.dp, height = 48.dp)
-                            .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f))
                             .clip(CircleShape)
                             .background(playButtonBg)
                             .clickable { if (tracks.isNotEmpty()) onPlay(tracks, 0) },

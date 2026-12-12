@@ -32,6 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -301,37 +303,40 @@ fun Modifier.meloGlass(
 }
 
 /**
- * 背景美术层（规格 §3.2）：斜向渐变 + 3 个缓慢漂移光斑（周期 48s）。
- * 漂移在 graphicsLayer 阶段读取，不触发整树重组；减少动效时停转。
- * 本层会被 layerBackdrop 录制为页内玻璃的采样源。
+ * 背景层（松果 CoverAmbient 等效）：什么音乐就是什么背景——
+ * 当前歌曲封面放大重模糊铺底 + 明暗罩，玻璃采样本层透出封面氛围；
+ * 无歌曲时中性兜底。静态图不漂移，避免 backdrop 每帧失效。
  */
 @Composable
-fun MeloBackgroundArt(modifier: Modifier = Modifier) {
+fun MeloBackgroundArt(modifier: Modifier = Modifier, artworkUrl: String? = null) {
     val env = LocalGlass.current
-    // 光斑静态：无限漂移会使双层全屏 backdrop 每帧失效重录、全部玻璃每帧重跑
-    // blur/lens shader（v0.2.1 卡死主因之一）。动画感由交互动画承担，背景不再动。
-    val colors = if (env.dark) {
-        listOf(Color(0xFF0E1230), Color(0xFF2A1B4D), Color(0xFF3A2430))
+    val fallback = if (env.dark) {
+        listOf(Color(0xFF14161F), Color(0xFF1D2033))
     } else {
-        listOf(Color(0xFFBFD9FF), Color(0xFFE3C9FF), Color(0xFFFFDCC2))
+        listOf(Color(0xFFF2F3F7), Color(0xFFE8EAF2))
     }
-    val blobAlpha = if (env.dark) 0.22f else 0.35f
-    val blobs = listOf(Color(0xFF8FB8FF), Color(0xFFD9A7FF), Color(0xFFFFC9A3))
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Brush.linearGradient(colors, start = Offset.Zero, end = Offset(1200f, 1600f))),
+        modifier = modifier.fillMaxSize()
+            .background(Brush.linearGradient(fallback, start = Offset.Zero, end = Offset(1200f, 1600f))),
     ) {
-        blobs.forEachIndexed { index, color ->
+        if (artworkUrl != null) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+                    .graphicsLayer { scaleX = 1.35f; scaleY = 1.35f }
+                    .blur(64.dp),
+            )
             Box(
-                modifier = Modifier
-                    .offset(x = (index * 120).dp, y = (index * 180 + 40).dp)
-                    .fillMaxSize(0.7f)
-                    .blur(72.dp)
-                    .background(
-                        Brush.radialGradient(listOf(color.copy(alpha = blobAlpha), Color.Transparent)),
-                        CircleShape,
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (env.dark) Color.Black.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.38f),
+                            if (env.dark) Color.Black.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.52f),
+                        ),
                     ),
+                ),
             )
         }
     }
@@ -432,6 +437,8 @@ fun GlassCircleButton(
     )
 }
 
+private val entranceSeen = mutableSetOf<Any>()
+
 /**
  * 列表/卡片入场：淡入 + 上移 16dp，弹簧落位，按 index 交错延迟。
  * 动画值在 graphicsLayer 阶段读取；减少动效时直接到位。
@@ -439,9 +446,12 @@ fun GlassCircleButton(
 @Composable
 fun Modifier.entrance(index: Int = 0, key: Any? = null): Modifier {
     val env = LocalGlass.current
-    val progress = remember(key) { Animatable(if (env.reduceMotion) 1f else 0f) }
+    // 已入场过的 key 不重播：列表快速滑动 item 复用时不再闪现/拖影
+    val seen = remember(key) { key != null && key in entranceSeen }
+    val progress = remember(key) { Animatable(if (env.reduceMotion || seen) 1f else 0f) }
     LaunchedEffect(key) {
-        if (env.reduceMotion) {
+        if (key != null) entranceSeen.add(key)
+        if (env.reduceMotion || seen) {
             progress.snapTo(1f)
         } else if (progress.value < 1f) {
             delay((index.coerceIn(0, 10) * 45).toLong())

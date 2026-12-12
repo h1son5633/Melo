@@ -87,9 +87,13 @@ fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: 
     Box(
         modifier = modifier
             .size(width = 54.dp, height = 32.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(1.dp, Color.White.copy(alpha = if (env.dark) 0.25f else 0.6f), CircleShape)
+            .meloGlass(
+                shape = CircleShape,
+                role = GlassRole.Card,
+                tint = if (checked) GlassTokens.accent else null,
+                haloScale = 0.6f,
+            )
+            .background(trackColor.copy(alpha = if (checked) 0.35f else 0.5f), CircleShape)
             .clickable(interactionSource = interaction, indication = null) { onCheckedChange(!checked) }
             .pointerInput(checked) {
                 detectHorizontalDragGestures(
@@ -101,18 +105,18 @@ fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: 
                 )
             },
     ) {
-        Box(
+        GlassSurface(
             modifier = Modifier
                 .offset(x = knobOffset, y = 2.dp)
                 .size(28.dp)
                 .graphicsLayer {
                     scaleX = knobScale
                     scaleY = knobScale
-                }
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.95f))
-                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-        )
+                },
+            shape = CircleShape,
+            role = GlassRole.Lens,
+            haloScale = 0.8f,
+        ) {}
     }
 }
 
@@ -256,18 +260,15 @@ fun GlassSegmented(
                 else spring(dampingRatio = 0.82f, stiffness = 420f),
                 label = "segmented-pill",
             )
-            Box(
+            GlassSurface(
                 modifier = Modifier
                     .offset(x = pillOffset)
                     .width(segmentWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(
-                        if (env.dark) Color.White.copy(alpha = 0.22f)
-                        else Color.White.copy(alpha = 0.62f),
-                    )
-                    .border(1.dp, Color.White.copy(alpha = if (env.dark) 0.28f else 0.75f), CircleShape),
-            )
+                    .fillMaxHeight(),
+                shape = CircleShape,
+                role = GlassRole.Lens,
+                haloScale = 0.8f,
+            ) {}
             Row(Modifier.fillMaxWidth().fillMaxHeight()) {
                 options.forEachIndexed { index, label ->
                     val selected = index == selectedIndex
