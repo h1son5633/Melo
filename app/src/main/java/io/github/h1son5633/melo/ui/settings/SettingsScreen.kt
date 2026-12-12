@@ -253,6 +253,66 @@ fun SettingsScreen(
                     color = onGlassColor(), fontSize = 14.sp, fontWeight = FontWeight.Medium,
                 )
                 Text(COMPLIANCE_TEXT, color = secondaryGlassColor(), fontSize = 13.sp, lineHeight = 19.sp)
+                // 与登录按钮同一组件同一玻璃材质（GlassSurface 胶囊）
+                val context = androidx.compose.ui.platform.LocalContext.current
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassSurface(
+                        shape = CircleShape, role = GlassRole.Card,
+                        onClick = {
+                            val log = io.github.h1son5633.melo.util.CrashLog.read(context)
+                            if (log == null) {
+                                android.widget.Toast.makeText(
+                                    context, "暂无崩溃日志", android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                val clipboard = context.getSystemService(
+                                    android.content.Context.CLIPBOARD_SERVICE,
+                                ) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("Melo 崩溃日志", log),
+                                )
+                                android.widget.Toast.makeText(
+                                    context, "崩溃日志已复制", android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    ) {
+                        Text(
+                            "复制崩溃日志", color = onGlassColor(), fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                        )
+                    }
+                    GlassSurface(
+                        shape = CircleShape, role = GlassRole.Card,
+                        onClick = {
+                            val log = io.github.h1son5633.melo.util.CrashLog.read(context)
+                            if (log == null) {
+                                android.widget.Toast.makeText(
+                                    context, "暂无崩溃日志", android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_SEND,
+                                ).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Melo 崩溃日志")
+                                    putExtra(android.content.Intent.EXTRA_TEXT, log)
+                                }
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(intent, "分享崩溃日志"),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            "分享崩溃日志", color = onGlassColor(), fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                        )
+                    }
+                }
             }
         }
     }
