@@ -249,7 +249,7 @@ fun PlaylistScreen(
                         )
                     }
                     Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp)
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)
                             .graphicsLayer {
                                 alpha = 1f - headerProgress * 1.15f
                                 translationY = -scrollOffset * 0.18f
@@ -282,7 +282,7 @@ fun PlaylistScreen(
 
             item(key = "actions", contentType = "actions") {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp)
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
                         .entrance(0, "playlist-actions"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -345,7 +345,7 @@ fun PlaylistScreen(
                     maxLines = if (descExpanded) 6 else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 12.dp)
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
                         .clickable { descExpanded = !descExpanded }
                         .entrance(1, "playlist-desc"),
                 )
@@ -355,7 +355,7 @@ fun PlaylistScreen(
                 item(key = "loading", contentType = "loading") {
                     Text(
                         "正在加载歌单…", color = inkSecondary, fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 18.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     )
                 }
             }
@@ -370,7 +370,7 @@ fun PlaylistScreen(
                         modifier = Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onPlay(tracks, index) }
-                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                            .padding(vertical = 9.dp, horizontal = 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(13.dp),
                     ) {
@@ -439,7 +439,7 @@ fun PlaylistScreen(
                         "${tracks.size} 首歌" +
                             if (totalMinutes > 0) "，${totalMinutes / 60} 小时 ${totalMinutes % 60} 分钟" else "",
                         color = inkSecondary, fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
                     )
                 }
             }
@@ -448,7 +448,7 @@ fun PlaylistScreen(
         // 顶部玻璃圆按钮 + 收进顶栏的标题
         Row(
             Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, onBack)

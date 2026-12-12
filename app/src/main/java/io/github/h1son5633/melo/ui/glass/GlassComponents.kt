@@ -49,7 +49,7 @@ fun GlassButton(
     if (circular) {
         GlassCircleButton(modifier = modifier.size(size), onClick = onClick, content = content)
     } else {
-        GlassSurface(modifier = modifier.height(48.dp), shape = CircleShape, fillAlpha = 1.15f, blurRadius = GlassTokens.smallBlur, onClick = onClick) {
+        GlassSurface(modifier = modifier.height(48.dp), shape = CircleShape, fillAlpha = 1.15f, blurRadius = GlassTokens.smallBlur, haloScale = 0.3f, onClick = onClick) {
             Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { content() }
         }
     }

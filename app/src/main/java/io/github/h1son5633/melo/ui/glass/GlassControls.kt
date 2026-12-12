@@ -205,6 +205,7 @@ fun GlassChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
         modifier = modifier.height(36.dp),
         shape = CircleShape,
         fillAlpha = if (selected) 1.5f else 0.85f,
+        haloScale = 0.25f,
         onClick = onClick,
     ) {
         Box(Modifier.padding(horizontal = 16.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -228,7 +229,7 @@ fun GlassSegmented(
     modifier: Modifier = Modifier,
 ) {
     val env = LocalGlass.current
-    GlassSurface(modifier = modifier.height(42.dp), shape = CircleShape, pressScale = 0.012f) {
+    GlassSurface(modifier = modifier.height(42.dp), shape = CircleShape, pressScale = 0.012f, haloScale = 0.35f) {
         BoxWithConstraints(Modifier.padding(4.dp).fillMaxWidth().fillMaxHeight()) {
             val segmentWidth = maxWidth / options.size.coerceAtLeast(1)
             val pillOffset by animateDpAsState(
@@ -294,7 +295,7 @@ fun GlassSearchField(
         animationSpec = tween(220),
         label = "search-ring",
     )
-    GlassSurface(modifier = modifier.height(50.dp), shape = CircleShape, pressScale = 0.01f) {
+    GlassSurface(modifier = modifier.height(50.dp), shape = CircleShape, pressScale = 0.01f, haloScale = 0.35f) {
         Row(
             modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

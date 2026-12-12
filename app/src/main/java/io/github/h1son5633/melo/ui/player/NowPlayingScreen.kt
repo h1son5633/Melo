@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -66,7 +68,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.drawable.BitmapDrawable
+import androidx.palette.graphics.Palette
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -87,7 +94,9 @@ import io.github.h1son5633.melo.ui.glass.formatDuration
 import io.github.h1son5633.melo.ui.glass.onGlassColor
 import io.github.h1son5633.melo.ui.glass.rememberPressPulse
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 播放页（规格 §4.3）：放大模糊封面背景（自有 backdrop 采样层，玻璃控件
@@ -112,6 +121,48 @@ fun NowPlayingScreen(
     val isFavorite = track != null && favorites.any { it.stableId == track.stableId }
 
     val playerBackdrop = rememberLayerBackdrop()
+    // 松果播放页背景：取色压暗 ambient + 按封面亮度 risk 自适应 wash，文字固定白系
+    val context = LocalContext.current
+    var ambient by remember(track?.artworkUrl) { mutableStateOf(Color(0xFF1D4348)) }
+    var washRisk by remember(track?.artworkUrl) { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(track?.artworkUrl) {
+        val url = track?.artworkUrl ?: return@LaunchedEffect
+        val bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context).data(url)
+                    .allowHardware(false).size(128, 128).build()
+                val result = ImageLoader(context).execute(request) as? SuccessResult
+                (result?.image as? BitmapDrawable)?.bitmap
+            }.getOrNull()
+        } ?: return@LaunchedEffect
+        val (color, risk) = withContext(Dispatchers.Default) {
+            val palette = runCatching { Palette.from(bitmap).generate() }.getOrNull()
+            val swatch = palette?.vibrantSwatch ?: palette?.dominantSwatch
+            val base = swatch?.let { Color(it.rgb) } ?: Color(0xFF1D4348)
+            // 32x32 采样亮度：全图均值与底部 1/4 均值取大，smoothstep(0.18..0.60)
+            val small = android.graphics.Bitmap.createScaledBitmap(bitmap, 32, 32, true)
+            var sum = 0.0; var bottomSum = 0.0
+            for (y in 0 until 32) for (x in 0 until 32) {
+                val lum = Color(small.getPixel(x, y)).luminance().toDouble()
+                sum += lum
+                if (y >= 24) bottomSum += lum
+            }
+            val mean = maxOf(sum / 1024.0, bottomSum / 256.0)
+            val r = ((mean - 0.18) / (0.60 - 0.18)).coerceIn(0.0, 1.0)
+            val smooth = (r * r * (3 - 2 * r)).toFloat()
+            // ambient 压到相对亮度约 0.07（松果 artworkBackgroundColor 等效）
+            var c = base
+            var guard = 0
+            while (c.luminance() > 0.09f && guard++ < 24) {
+                c = Color(c.red * 0.86f, c.green * 0.86f, c.blue * 0.86f)
+            }
+            c to smooth
+        }
+        ambient = color
+        washRisk = risk
+    }
+    val ambientAnim by animateColorAsState(ambient, tween(600), label = "player-ambient")
+    val riskAnim by animateFloatAsState(washRisk, tween(600), label = "player-risk")
     val scope = rememberCoroutineScope()
     val dragOffset = remember { Animatable(0f) }
     val density = LocalDensity.current
@@ -162,8 +213,18 @@ fun NowPlayingScreen(
                 )
             },
     ) {
-        // 背景采样层：放大模糊封面 + 渐变罩，切歌交叉淡入
+        // 背景采样层（松果 ImmersiveArtworkBackground 等效）：暗 ambient 底 +
+        // 重模糊封面 + 黑罩 + 按亮度 risk 自适应 wash；固定暗舞台，文字白系
         Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(ambientAnim, Color(
+                            ambientAnim.red * 0.92f, ambientAnim.green * 0.92f, ambientAnim.blue * 0.92f,
+                        )),
+                    ),
+                ),
+            )
             AnimatedContent(
                 targetState = track?.artworkUrl,
                 transitionSpec = { fadeIn(tween(600)).togetherWith(fadeOut(tween(600))) },
@@ -174,43 +235,47 @@ fun NowPlayingScreen(
                         AsyncImage(
                             model = artwork, contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().blur(64.dp),
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = 1.12f; scaleY = 1.12f
+                            }.blur(48.dp),
                         )
                     }
+                    // 第一道黑罩（松果停靠点）
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = if (env.dark) 0.42f else 0.16f),
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = if (env.dark) 0.55f else 0.30f),
-                                ),
+                                0f to Color.Black.copy(alpha = 0.02f),
+                                0.37f to Color.Black.copy(alpha = 0.03f),
+                                0.68f to Color.Black.copy(alpha = 0.08f),
+                                1f to Color.Black.copy(alpha = 0.22f),
                             ),
                         ),
                     )
-                    if (artwork == null) {
-                        Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.linearGradient(
-                                    if (env.dark) {
-                                        listOf(Color(0xFF0E1230), Color(0xFF2A1B4D))
-                                    } else {
-                                        listOf(Color(0xFFBFD9FF), Color(0xFFE3C9FF))
-                                    },
-                                ),
-                            ),
-                        )
-                    }
                 }
             }
+            // 第二道 wash：暗 ambient 色，alpha 随封面亮度 risk 在暗/亮封面间插值
+            fun washAlpha(dark: Float, bright: Float) = dark + (bright - dark) * riskAnim
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0.60f to ambientAnim.copy(alpha = washAlpha(0.01f, 0.01f)),
+                        0.68f to ambientAnim.copy(alpha = washAlpha(0.07f, 0.70f)),
+                        0.78f to ambientAnim.copy(alpha = washAlpha(0.10f, 0.75f)),
+                        0.86f to ambientAnim.copy(alpha = washAlpha(0.13f, 0.84f)),
+                        0.94f to ambientAnim.copy(alpha = washAlpha(0.15f, 0.88f)),
+                        1f to ambientAnim.copy(alpha = washAlpha(0.16f, 0.88f)),
+                    ),
+                ),
+            )
         }
 
+        CompositionLocalProvider(LocalGlass provides env.copy(dark = true)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(10.dp))
@@ -475,6 +540,7 @@ fun NowPlayingScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -501,7 +567,7 @@ private fun CoverArt(track: Track, isPlaying: Boolean) {
         }
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(1f)
                 .aspectRatio(1f)
                 .graphicsLayer {
                     scaleX = coverScale
@@ -532,7 +598,7 @@ private fun CoverArt(track: Track, isPlaying: Boolean) {
                     current.title, color = Color.White.copy(alpha = 0.85f),
                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 12.dp, start = 24.dp, end = 24.dp),
+                    modifier = Modifier.padding(top = 12.dp, start = 20.dp, end = 20.dp),
                 )
             }
             if (request != null) {

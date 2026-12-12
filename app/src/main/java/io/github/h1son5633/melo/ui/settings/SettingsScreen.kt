@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -43,6 +42,7 @@ import io.github.h1son5633.melo.ui.glass.GlassSwitch
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
 const val COMPLIANCE_TEXT =
@@ -68,8 +68,8 @@ fun SettingsScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 196.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "title", contentType = "title") {
@@ -276,7 +276,7 @@ private fun SettingsCard(
         role = GlassRole.Card,
     ) {
         Column(
-            Modifier.padding(20.dp),
+            Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(

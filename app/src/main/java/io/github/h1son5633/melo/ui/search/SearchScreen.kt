@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -30,15 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +58,7 @@ import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -76,12 +75,18 @@ fun SearchScreen(
     val search by viewModel.search.collectAsState()
     val sources = viewModel.sources
     val sourceId by viewModel.sourceId.collectAsState()
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    // 不自动抢焦点：点搜索框才弹键盘；切后台清焦点，回前台不重弹 IME
+    val focusManager = LocalFocusManager.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) focusManager.clearFocus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = statusBarTopPadding())) {
         Row(
             Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).entrance(0, "search-header"),
             verticalAlignment = Alignment.CenterVertically,
@@ -100,7 +105,7 @@ fun SearchScreen(
             onValueChange = { viewModel.updateSearchQuery(it) },
             placeholder = "搜索歌曲、专辑、歌手、歌单",
             onSearch = { viewModel.performSearch() },
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).entrance(1, "search-field"),
+            modifier = Modifier.fillMaxWidth().entrance(1, "search-field"),
         )
         Spacer(Modifier.height(12.dp))
         Row(
@@ -173,7 +178,7 @@ fun SearchScreen(
                 role = GlassRole.Card,
             ) {
                 Column(
-                    Modifier.padding(24.dp),
+                    Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -211,7 +216,7 @@ fun SearchScreen(
                         onClick = { onOpenPlaylist(playlist) },
                     ) {
                         Row(
-                            Modifier.padding(12.dp),
+                            Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {

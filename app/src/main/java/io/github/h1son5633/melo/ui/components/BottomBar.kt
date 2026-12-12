@@ -72,7 +72,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.glass.GlassCircleButton
@@ -116,8 +115,6 @@ fun BottomNavigationCapsule(
     tint: Color? = null,
     avatarUrl: String?,
     onAccountClick: () -> Unit,
-    collapsed: Boolean,
-    onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val env = LocalGlass.current
@@ -130,15 +127,6 @@ fun BottomNavigationCapsule(
     val jellyAnim = remember { Animatable(0f) }
     var dragTarget by remember { mutableStateOf<Float?>(null) }
     var dragActive by remember { mutableStateOf(false) }
-
-    val collapseProgress = remember { Animatable(0f) }
-    LaunchedEffect(collapsed) {
-        if (env.reduceMotion) collapseProgress.snapTo(if (collapsed) 1f else 0f)
-        else collapseProgress.animateTo(
-            if (collapsed) 1f else 0f,
-            spring(dampingRatio = 0.86f, stiffness = 320f),
-        )
-    }
 
     val visualPosition: () -> Float = {
         if (dragActive) dragAnim.value else dragTarget ?: position()
@@ -195,12 +183,11 @@ fun BottomNavigationCapsule(
     ) {
         BoxWithConstraints(Modifier.weight(1f).height(60.dp)) {
             val fullWidth = maxWidth
-            val capsuleWidth = lerp(fullWidth.value, 60f, collapseProgress.value).dp
             val segmentWidth = (fullWidth - 8.dp) / tabs.size
 
             Box(
                 modifier = Modifier
-                    .width(capsuleWidth)
+                    .fillMaxWidth()
                     .height(60.dp)
                     .graphicsLayer {
                         val p = pressAnim.value
@@ -227,7 +214,6 @@ fun BottomNavigationCapsule(
                             translationX = pos * segmentWidth.toPx()
                             scaleX = 1f + stretch + swell * 6.dp.toPx() / size.width
                             scaleY = 1f - 0.3f * stretch + swell * 4.dp.toPx() / size.height
-                            alpha = 1f - collapseProgress.value
                         }
                         .meloGlass(
                             shape = CircleShape,
@@ -260,7 +246,6 @@ fun BottomNavigationCapsule(
                         .width(fullWidth)
                         .fillMaxHeight()
                         .padding(4.dp)
-                        .graphicsLayer { alpha = 1f - collapseProgress.value }
                         .drawWithContent {
                             clipPath(pillPath(size), ClipOp.Difference) { this@drawWithContent.drawContent() }
                         },
@@ -275,7 +260,6 @@ fun BottomNavigationCapsule(
                         .width(fullWidth)
                         .fillMaxHeight()
                         .padding(4.dp)
-                        .graphicsLayer { alpha = 1f - collapseProgress.value }
                         .drawWithContent {
                             clipPath(pillPath(size), ClipOp.Intersect) { this@drawWithContent.drawContent() }
                         },
@@ -290,30 +274,15 @@ fun BottomNavigationCapsule(
                         )
                     }
                 }
-                // 收起态：只显示当前页图标
-                Box(
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = collapseProgress.value },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        tabs[settledIndex.coerceIn(0, tabs.lastIndex)].icon, null,
-                        tint = onGlassColor(), modifier = Modifier.size(24.dp),
-                    )
-                }
-
                 // 手势层：按下即鼓起，方向锁定，速度采样，松手结算
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(tabs.size, collapsed) {
+                        .pointerInput(tabs.size) {
                             val slop = viewConfiguration.touchSlop
                             val flingThresholdPx = 600f * density.density
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                if (collapsed) {
-                                    onExpand()
-                                    return@awaitEachGesture
-                                }
                                 scope.launch {
                                     pressAnim.animateTo(
                                         1f,

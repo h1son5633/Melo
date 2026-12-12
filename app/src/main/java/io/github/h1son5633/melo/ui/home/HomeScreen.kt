@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -56,7 +55,9 @@ import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
+import io.github.h1son5633.melo.ui.glass.horizontalBleed
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
 @Composable
@@ -76,8 +77,8 @@ fun HomeScreen(
     val sources = viewModel.sources
     val sourceId by viewModel.sourceId.collectAsState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 196.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "header", contentType = "header") {
@@ -137,7 +138,8 @@ fun HomeScreen(
                 item(key = "daily", contentType = "daily") {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(end = 4.dp),
+                        modifier = Modifier.horizontalBleed(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                     ) {
                         itemsIndexed(
                             feed.dailyTracks.take(12),
@@ -161,7 +163,8 @@ fun HomeScreen(
                 item(key = "playlists", contentType = "playlists") {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(end = 4.dp),
+                        modifier = Modifier.horizontalBleed(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                     ) {
                         itemsIndexed(
                             feed.playlists,
@@ -223,7 +226,7 @@ fun HomeScreen(
                     role = GlassRole.Card,
                 ) {
                     Column(
-                        Modifier.padding(20.dp),
+                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("加载失败", color = onGlassColor(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -268,14 +271,14 @@ private fun DailyCard(
         track.artworkUrl?.let { ImageRequest.Builder(context).data(it).crossfade(320).build() }
     }
     GlassSurface(
-        modifier = modifier.width(228.dp),
+        modifier = modifier.width(224.dp),
         shape = RoundedCornerShape(28.dp),
         role = GlassRole.Card,
         fillAlpha = if (isCurrent) 1.3f else 0.9f,
         pressScale = 0.025f,
         onClick = onClick,
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(10.dp)) {
             Box(
                 Modifier.size(204.dp).clip(RoundedCornerShape(20.dp))
                     .background(onGlassColor().copy(alpha = 0.08f)),

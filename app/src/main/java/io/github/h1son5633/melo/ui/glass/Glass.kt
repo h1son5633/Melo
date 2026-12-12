@@ -9,12 +9,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -52,6 +59,13 @@ import com.kyant.backdrop.highlight.HighlightStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** 无 ripple indication（MusicOne 同款）：按压反馈只靠缩放/厚度动画，不画方形水波纹。 */
+object NoRippleIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = 0
+}
+
 /**
  * 磨砂玻璃令牌（规格 §3.1）。光学数值综合松果 chrome 实测配方
  * （SongChromeReferenceMaterial 的 OpticalRecipe：壳 blur 3.5dp/bevel 11dp/
@@ -71,7 +85,7 @@ object GlassTokens {
     const val lightNavAlpha = 0.42f
     const val darkFillAlpha = 0.16f
     const val darkOverlayAlpha = 0.18f
-    const val highlightAlpha = 0.70f
+    const val highlightAlpha = 0.32f
     val onGlassLight = Color(0xFF1D2033)
     val onGlassDark = Color(0xFFFFFFFF)
     val accent = Color(0xFF0A84FF)
@@ -98,10 +112,10 @@ private data class GlassRecipe(
 )
 
 private fun recipe(role: GlassRole): GlassRecipe = when (role) {
-    GlassRole.Shell -> GlassRecipe(16f, 11f, 18f, 0.40f, 0.34f)
+    GlassRole.Shell -> GlassRecipe(16f, 7f, 10f, 0.40f, 0.34f)
     GlassRole.Lens -> GlassRecipe(1.5f, 7f, 6f, 0.30f, 0.16f)
-    GlassRole.Popover -> GlassRecipe(24f, 12f, 18f, 0.52f, 0.46f)
-    GlassRole.Card -> GlassRecipe(14f, 10f, 14f, 0.34f, 0.28f)
+    GlassRole.Popover -> GlassRecipe(24f, 8f, 10f, 0.52f, 0.46f)
+    GlassRole.Card -> GlassRecipe(14f, 5f, 7f, 0.34f, 0.28f)
 }
 
 data class GlassEnvironment(
@@ -116,6 +130,10 @@ data class GlassEnvironment(
 )
 
 val LocalGlass = compositionLocalOf { GlassEnvironment(dark = false) }
+
+/** 状态栏高度：沉浸式页面列表全屏铺满，顶部距离走 contentPadding，内容可滑进状态栏区域。 */
+@Composable
+fun statusBarTopPadding(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
 @Composable
 fun fillColor(alphaBoost: Float = 1f): Color {
@@ -153,7 +171,7 @@ fun Modifier.glassOutlineShadow(shape: Shape, strength: () -> Float = { 1f }): M
                 is Outline.Generic -> addPath(outline.path)
             }
         }
-        val layers = listOf(14f to 0.018f, 9f to 0.025f, 4f to 0.035f).map { (width, alpha) ->
+        val layers = listOf(6f to 0.010f, 3f to 0.018f).map { (width, alpha) ->
             Stroke(width.dp.toPx()) to alpha
         }
         onDrawBehind {
@@ -182,6 +200,7 @@ fun Modifier.meloGlass(
     thickness: () -> Float = { 1f },
     washScale: Float = 1f,
     tint: Color? = null,
+    haloScale: Float = 1f,
 ): Modifier {
     val env = LocalGlass.current
     val backdrop = backdropOverride ?: when (role) {
@@ -204,7 +223,7 @@ fun Modifier.meloGlass(
             ),
         )
         return this
-            .glassOutlineShadow(shape)
+            .glassOutlineShadow(shape, strength = { haloScale })
             .clip(shape)
             .background(fill)
             .border(1.dp, highlight, shape)
@@ -216,7 +235,7 @@ fun Modifier.meloGlass(
         (1.25f - 0.45f * strength)
     val dark = env.dark
     return this
-        .glassOutlineShadow(shape)
+        .glassOutlineShadow(shape, strength = { haloScale })
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
@@ -225,14 +244,14 @@ fun Modifier.meloGlass(
                 vibrancy()
                 blur((blurDp * if (t == 0f) 0f else 1f).dp.toPx())
                 if (Build.VERSION.SDK_INT >= 33) {
-                    lens((r.bevelDp * t).dp.toPx(), (r.refractionDp * t).dp.toPx())
+                    lens((r.bevelDp * haloScale * t).dp.toPx(), (r.refractionDp * haloScale * t).dp.toPx())
                 }
             },
             highlight = {
                 Highlight(
-                    width = 1.2.dp,
-                    blurRadius = 0.65.dp,
-                    style = HighlightStyle.Ambient(intensity = if (dark) 0.48f else 0.40f),
+                    width = 0.8.dp,
+                    blurRadius = 0.5.dp,
+                    style = HighlightStyle.Ambient(intensity = (if (dark) 0.26f else 0.18f) * haloScale),
                 ).copy(alpha = (thickness().coerceIn(0f, 1.8f) * 0.85f).coerceAtMost(1f))
             },
             shadow = null,
@@ -306,6 +325,7 @@ fun GlassSurface(
     backdropOverride: Backdrop? = null,
     pressScale: Float = 0.035f,
     tint: Color? = null,
+    haloScale: Float = 1f,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -337,6 +357,7 @@ fun GlassSurface(
             thickness = { 1f + 0.45f * press.value },
             washScale = fillAlpha,
             tint = tint,
+            haloScale = haloScale,
         )
     if (onClick != null) {
         base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -362,6 +383,7 @@ fun GlassCircleButton(
         role = role,
         backdropOverride = backdropOverride,
         tint = tint,
+        haloScale = 0f,
         pressScale = 0.07f,
         onClick = onClick,
         content = content,
@@ -391,6 +413,17 @@ fun Modifier.entrance(index: Int = 0, key: Any? = null): Modifier {
         val s = 0.97f + 0.03f * p
         scaleX = s
         scaleY = s
+    }
+}
+
+/** 横滑行贴边：抵消页面 16dp 外边距向左右展开，首项靠 contentPadding 与标题对齐，滚动时卡片可贴到屏幕边缘。 */
+fun Modifier.horizontalBleed(pagePadding: Dp = 16.dp): Modifier = this.layout { measurable, constraints ->
+    val extra = (pagePadding * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + extra),
+    )
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(-pagePadding.roundToPx(), 0)
     }
 }
 

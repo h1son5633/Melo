@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
@@ -41,6 +40,7 @@ import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 
 @Composable
@@ -59,7 +59,7 @@ fun LibraryScreen(
     val tracks = when (tab) { 0 -> favorites; 1 -> history; else -> local }
     val counts = listOf(favorites.size, history.size, local.size)
 
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = statusBarTopPadding())) {
         Row(
             Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).entrance(0, "library-header"),
             verticalAlignment = Alignment.CenterVertically,
@@ -134,7 +134,7 @@ fun LibraryScreen(
                     role = GlassRole.Card,
                 ) {
                     Column(
-                        Modifier.padding(28.dp).fillMaxWidth(),
+                        Modifier.padding(20.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {

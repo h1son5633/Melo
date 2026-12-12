@@ -13,6 +13,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,9 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +77,7 @@ import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.LocalGlass
 import io.github.h1son5633.melo.ui.glass.MeloBackgroundArt
 import io.github.h1son5633.melo.ui.glass.MeloIcons
+import io.github.h1son5633.melo.ui.glass.NoRippleIndication
 import io.github.h1son5633.melo.ui.glass.entrance
 import io.github.h1son5633.melo.ui.glass.onGlassColor
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
@@ -124,7 +124,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     var showPlayer by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
-    var capsuleCollapsed by remember { mutableStateOf(false) }
 
     val webLoginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -165,18 +164,12 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
         }
     }
 
-    // 列表下滑收起胶囊、上滑展开（不消费滚动）
-    val collapseConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -6f) capsuleCollapsed = true
-                else if (available.y > 6f) capsuleCollapsed = false
-                return Offset.Zero
-            }
-        }
-    }
-
-    CompositionLocalProvider(LocalGlass provides env) {
+    // 全局无方形 ripple（按压只靠缩放动画）+ 关边缘光晕（苹果 overScrollMode=never 同款）
+    CompositionLocalProvider(
+        LocalGlass provides env,
+        LocalIndication provides NoRippleIndication,
+        LocalOverscrollConfiguration provides null,
+    ) {
         Box(Modifier.fillMaxSize()) {
             val tabs = remember {
                 // Apple Music 五 tab 去掉广播：现在就听 / 浏览 / 资料库 / 搜索
@@ -206,8 +199,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(sceneBackdrop)
-                    .nestedScroll(collapseConnection),
+                    .layerBackdrop(sceneBackdrop),
             ) {
                 Box(Modifier.fillMaxSize().layerBackdrop(bgBackdrop)) {
                     MeloBackgroundArt()
@@ -273,22 +265,21 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         MeloBackgroundArt()
-                        Column(Modifier.fillMaxSize()) {
-                            Row(
-                                Modifier.fillMaxWidth().statusBarsPadding()
-                                    .padding(start = 20.dp, top = 14.dp),
-                            ) {
-                                GlassIconButton(
-                                    MeloIcons.ChevronDown, "返回",
-                                    onClick = { showSettings = false }, size = 42.dp,
-                                )
-                            }
-                            SettingsScreen(
-                                viewModel = viewModel,
-                                onLoginClick = { showAuth = true },
-                                onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
-                                onQualityChange = { quality -> player.setQuality(quality) },
-                                onNcblSyncChange = { enabled -> player.setNcblSyncEnabled(enabled) },
+                        SettingsScreen(
+                            viewModel = viewModel,
+                            onLoginClick = { showAuth = true },
+                            onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
+                            onQualityChange = { quality -> player.setQuality(quality) },
+                            onNcblSyncChange = { enabled -> player.setNcblSyncEnabled(enabled) },
+                        )
+                        // 浮动返回钮（苹果 floating elements 式），列表在其下全屏滚动
+                        Box(
+                            Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                                .padding(end = 16.dp, top = 14.dp),
+                        ) {
+                            GlassIconButton(
+                                MeloIcons.ChevronDown, "返回",
+                                onClick = { showSettings = false }, size = 42.dp,
                             )
                         }
                     }
@@ -355,7 +346,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         },
                         settledIndex = pagerState.currentPage,
                         onSelect = { index ->
-                            capsuleCollapsed = false
                             animateToPage(index)
                         },
                         onDragPosition = { pos ->
@@ -368,8 +358,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         tint = if (openedPlaylist != null) playlistTheme else null,
                         avatarUrl = account?.avatarUrl,
                         onAccountClick = { showAuth = true },
-                        collapsed = capsuleCollapsed,
-                        onExpand = { capsuleCollapsed = false },
                     )
                 }
             }
@@ -400,7 +388,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 GlassSurface(
                     modifier = Modifier
                         .statusBarsPadding()
-                        .padding(top = 12.dp, start = 24.dp, end = 24.dp),
+                        .padding(top = 12.dp, start = 16.dp, end = 16.dp),
                     shape = CircleShape,
                     role = GlassRole.Popover,
                     onClick = { player.clearMessage() },

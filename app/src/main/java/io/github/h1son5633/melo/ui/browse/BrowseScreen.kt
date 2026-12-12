@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -49,7 +48,9 @@ import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
+import io.github.h1son5633.melo.ui.glass.horizontalBleed
 import io.github.h1son5633.melo.ui.glass.onGlassColor
+import io.github.h1son5633.melo.ui.glass.statusBarTopPadding
 import io.github.h1son5633.melo.ui.glass.secondaryGlassColor
 import io.github.h1son5633.melo.ui.home.SectionTitle
 
@@ -82,8 +83,8 @@ fun BrowseScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 196.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "header", contentType = "header") {
@@ -119,7 +120,8 @@ fun BrowseScreen(
         item(key = "categories", contentType = "chips") {
             androidx.compose.foundation.lazy.LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.entrance(2, "browse-categories"),
+                modifier = Modifier.entrance(2, "browse-categories").horizontalBleed(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
             ) {
                 itemsIndexed(categories, key = { _, name -> name }) { index, name ->
                     GlassChip(
@@ -136,7 +138,7 @@ fun BrowseScreen(
                 GlassSurface(modifier = Modifier.fillMaxWidth(), role = GlassRole.Card) {
                     Text(
                         "正在加载推荐…", color = secondaryGlassColor(), fontSize = 14.sp,
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
             }
@@ -192,7 +194,7 @@ fun BrowseScreen(
             item(key = "error", contentType = "error") {
                 GlassSurface(modifier = Modifier.fillMaxWidth(), role = GlassRole.Card) {
                     Column(
-                        Modifier.padding(20.dp),
+                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("加载失败", color = onGlassColor(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
