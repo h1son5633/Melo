@@ -146,6 +146,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
         }
     }
+    var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     // 歌单卡封面 morph（松果 ReferenceCardMorph 等效）
     val playlistMorph = remember { Animatable(0f) }
     var playlistClosing by remember { mutableStateOf(false) }
@@ -170,7 +171,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
         }
     }
     var showAuth by rememberSaveable { mutableStateOf(false) }
-    var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
     val webLoginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
