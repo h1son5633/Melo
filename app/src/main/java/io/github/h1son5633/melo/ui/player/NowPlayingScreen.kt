@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -55,13 +56,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -112,6 +119,7 @@ fun NowPlayingScreen(
     player: PlayerController,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onCoverBounds: (Rect) -> Unit = {},
 ) {
     val env = LocalGlass.current
     val state by player.state.collectAsState()
@@ -173,21 +181,23 @@ fun NowPlayingScreen(
     val velocityTracker = remember { VelocityTracker() }
     var dismissing by remember { mutableStateOf(false) }
 
-    // 单一连续关闭（松果 PlayerSurfaceMotion 式）：位移由 dragOffset 一条
-    // 动画走完到屏外再 onClose，MeloApp exit 只淡出，不叠加第二次滑出/回弹。
-    // 松果参数：阈值=行程 14%、松手速度投影 0.16s、临界阻尼无过冲。
-    fun dismissWithSlide(initialVelocity: Float = 0f) {
+    // 关闭走反向 morph（大封面缩回迷你封面，MeloApp playerMorph 1→0），
+    // 不再整页下滑滑出。下拉只是触发手势：松果 PlayerSurfaceMotion 橡胶带预览，
+    // 预览最多挪行程 10%（UiLayerSpec.PlayerPullPreviewMax）、阻尼比 0.65、
+    // 松手阈值行程 14%、速度投影 0.16s、甩速 ≥1.15×行程/秒。
+    var rawDragPx by remember { mutableFloatStateOf(0f) }
+    fun previewOffset(rawPx: Float, travelPx: Float): Float {
+        if (!rawPx.isFinite() || rawPx <= 0f) return 0f
+        val threshold = (travelPx * 0.14f).coerceAtLeast(1f)
+        val scale = (threshold * 0.65f).coerceAtLeast(1f)
+        val ratio = rawPx / scale
+        // 松果 playerPullPreviewProgress 原式：0.10 * ratio/(1+ratio)
+        return travelPx * 0.10f * (ratio / (1f + ratio))
+    }
+    fun dismissWithSlide() {
         if (dismissing) return
         dismissing = true
-        scope.launch {
-            val target = if (pageHeightPx > 0f) pageHeightPx else 2400f
-            dragOffset.animateTo(
-                target,
-                spring(dampingRatio = 1f, stiffness = 300f),
-                initialVelocity = initialVelocity,
-            )
-            onClose()
-        }
+        onClose()
     }
 
     LaunchedEffect(track?.stableId) {
@@ -199,45 +209,54 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .graphicsLayer {
                 translationY = dragOffset.value
-                val p = (dragOffset.value / (if (pageHeightPx > 0f) pageHeightPx else 2400f)).coerceIn(0f, 1f)
-                val s = 1f - 0.06f * p
+                // 预览上限 10% 行程，p 归一到预览满格做轻微缩放/淡出
+                val p = (dragOffset.value / ((if (pageHeightPx > 0f) pageHeightPx else 2400f) * 0.10f))
+                    .coerceIn(0f, 1f)
+                val s = 1f - 0.03f * p
                 scaleX = s
                 scaleY = s
-                alpha = 1f - 0.25f * p
+                alpha = 1f - 0.12f * p
             }
             .onSizeChanged { pageHeightPx = it.height.toFloat() }
-            .pointerInput(Unit) {
+            // 队列/歌词面板内纵向滑动归列表本身，不触发整页下拉关闭
+            .pointerInput(showQueue, showLyrics) {
+                if (showQueue || showLyrics) return@pointerInput
                 detectVerticalDragGestures(
-                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        rawDragPx = 0f
+                    },
                     onDragEnd = {
                         val velocity = velocityTracker.calculateVelocity().y
                         val travel = if (pageHeightPx > 0f) pageHeightPx else 2400f
-                        // 松果 releaseTarget：投影位移过 14% 阈值或甩速够大则关闭
-                        val projected = dragOffset.value + velocity * 0.16f
+                        // 松果 releaseTarget：原始拖距投影过 14% 阈值或甩速够大则关闭（缩回 morph）
+                        val projected = rawDragPx + velocity * 0.16f
+                        rawDragPx = 0f
                         if (projected >= travel * 0.14f || velocity >= travel * 1.15f) {
-                            dismissWithSlide(velocity)
+                            dismissWithSlide()
                         } else {
                             scope.launch {
                                 dragOffset.animateTo(
                                     0f,
                                     spring(dampingRatio = 0.86f, stiffness = 380f),
-                                    initialVelocity = velocity,
                                 )
                             }
                         }
                     },
                     onDragCancel = {
+                        rawDragPx = 0f
                         scope.launch {
                             dragOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 380f))
                         }
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (!dismissing && (dragOffset.value > 0f || dragAmount > 0f)) {
+                        if (!dismissing && (rawDragPx > 0f || dragAmount > 0f)) {
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            scope.launch {
-                                dragOffset.snapTo((dragOffset.value + dragAmount).coerceAtLeast(0f))
-                            }
+                            // 原始拖距累计，显示位移走橡胶带预览（上限行程 10%），不再 1:1 跟手拖走整页
+                            rawDragPx = (rawDragPx + dragAmount).coerceAtLeast(0f)
+                            val travel = if (pageHeightPx > 0f) pageHeightPx else 2400f
+                            scope.launch { dragOffset.snapTo(previewOffset(rawDragPx, travel)) }
                         }
                     },
                 )
@@ -361,13 +380,14 @@ fun NowPlayingScreen(
                             queue = state.queue,
                             currentIndex = state.currentIndex,
                             isPlaying = state.isPlaying,
+                            backdrop = playerBackdrop,
                             onPlayIndex = { player.playQueue(state.queue, it) },
                             onRemove = { player.removeQueueItem(it) },
-                            onMove = { from, to -> player.moveQueueItem(from, to) },
                         )
                         else -> CoverArt(
                             track = track,
                             isPlaying = state.isPlaying,
+                            onCoverBounds = onCoverBounds,
                         )
                     }
                 }
@@ -579,7 +599,7 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun CoverArt(track: Track, isPlaying: Boolean) {
+private fun CoverArt(track: Track, isPlaying: Boolean, onCoverBounds: (Rect) -> Unit = {}) {
     val env = LocalGlass.current
     val context = LocalContext.current
     val coverScale by animateFloatAsState(
@@ -603,6 +623,8 @@ private fun CoverArt(track: Track, isPlaying: Boolean) {
             modifier = Modifier
                 .fillMaxWidth(1f)
                 .aspectRatio(1f)
+                // 大封面真实 bounds 供关闭反向 morph 收回迷你封面（松果 CoverMotion）
+                .onGloballyPositioned { onCoverBounds(it.boundsInRoot()) }
                 .graphicsLayer {
                     scaleX = coverScale
                     scaleY = coverScale
@@ -721,9 +743,9 @@ private fun QueueView(
     queue: List<Track>,
     currentIndex: Int,
     isPlaying: Boolean,
+    backdrop: com.kyant.backdrop.Backdrop,
     onPlayIndex: (Int) -> Unit,
     onRemove: (Int) -> Unit,
-    onMove: (Int, Int) -> Unit,
 ) {
     if (queue.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -731,8 +753,16 @@ private fun QueueView(
         }
         return
     }
+    // 每行真玻璃：TrackRow GlassSurface 采 playerBackdrop（播放页背景层，
+    // 与行是兄弟不自采样），松果 Card 配方；无调序按钮/手柄，只留歌曲与移除。
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = currentIndex.coerceIn(0, queue.lastIndex),
+    )
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize().verticalFadingEdges(36.dp),
+        // 上下留出渐变带高度，静止时首尾行完整、滚动时行在边缘渐隐不硬切
+        contentPadding = PaddingValues(vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(
@@ -740,46 +770,43 @@ private fun QueueView(
             key = { _, item -> item.stableId },
             contentType = { _, _ -> "queue-track" },
         ) { index, item ->
-            Row(
-                Modifier.animateItem(
+            TrackRow(
+                track = item,
+                isCurrent = index == currentIndex,
+                isPlaying = isPlaying,
+                backdropOverride = backdrop,
+                modifier = Modifier.animateItem(
                     fadeInSpec = tween(240),
                     placementSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
                     fadeOutSpec = tween(180),
                 ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.weight(1f)) {
-                    TrackRow(
-                        track = item,
-                        isCurrent = index == currentIndex,
-                        isPlaying = isPlaying,
-                        onClick = { onPlayIndex(index) },
-                        onMore = { onRemove(index) },
-                        moreIcon = MeloIcons.Close,
-                        moreDescription = "从队列移除",
-                    )
-                }
-                Column {
-                    Text(
-                        "↑", color = secondaryGlassColor(), fontSize = 15.sp,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(enabled = index > 0) { onMove(index, index - 1) }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                    Text(
-                        "↓", color = secondaryGlassColor(), fontSize = 15.sp,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(enabled = index < queue.lastIndex) { onMove(index, index + 1) }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
+                onClick = { onPlayIndex(index) },
+                onMore = { onRemove(index) },
+                moreIcon = MeloIcons.Close,
+                moreDescription = "从队列移除",
+            )
         }
     }
 }
+
+/** 列表上下渐变淡出边缘：离屏合成后 DstIn 渐变遮罩，行滚到边缘渐隐。 */
+private fun Modifier.verticalFadingEdges(fade: androidx.compose.ui.unit.Dp): Modifier =
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (size.height <= 0f) return@drawWithContent
+            val f = (fade.toPx() / size.height).coerceIn(0f, 0.5f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    f to Color.Black,
+                    1f - f to Color.Black,
+                    1f to Color.Transparent,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
 
 @Composable
 private fun LyricsView(

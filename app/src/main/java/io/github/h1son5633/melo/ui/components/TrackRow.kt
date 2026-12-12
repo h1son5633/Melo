@@ -61,6 +61,8 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    // 播放页队列行须采 playerBackdrop（播放页背景层），默认 Page 采主页背景会与播放页舞台脱节、看起来不是玻璃
+    backdropOverride: com.kyant.backdrop.Backdrop? = null,
 ) {
     val context = LocalContext.current
     val artworkRequest = remember(track.artworkUrl) {
@@ -73,6 +75,7 @@ fun TrackRow(
         shape = RoundedCornerShape(22.dp),
         role = GlassRole.Card,
         fillAlpha = if (isCurrent) 1.25f else 0.72f,
+        backdropOverride = backdropOverride,
         pressScale = 0.018f,
         onClick = onClick,
     ) {

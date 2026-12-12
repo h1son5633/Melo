@@ -75,14 +75,18 @@ fun HomeScreen(
     val home by viewModel.home.collectAsState()
     val account by viewModel.account.collectAsState()
     val history by viewModel.history.collectAsState()
+    // 设置齿轮固定浮层：不进 LazyColumn，列表从其下滚过；位于 scene 层内，
+    // GlassCircleButton 默认 Page 采样背景层，不自采样成环。
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "header", contentType = "header") {
             Row(
-                Modifier.fillMaxWidth().entrance(0, "home-header"),
+                // 右侧给固定齿轮留位，标题不钻到齿轮底下
+                Modifier.fillMaxWidth().padding(end = 64.dp).entrance(0, "home-header"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -94,13 +98,6 @@ fun HomeScreen(
                         "主页", color = onGlassColor(), fontSize = 34.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
                     )
-                }
-                if (onSettingsClick != null) {
-                    GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
-                        }
-                    }
                 }
             }
         }
@@ -239,6 +236,19 @@ fun HomeScreen(
             }
         }
         item(key = "tail", contentType = "tail") { Spacer(Modifier.height(2.dp)) }
+    }
+    if (onSettingsClick != null) {
+        Box(
+            Modifier.align(Alignment.TopEnd)
+                .padding(top = statusBarTopPadding() + 18.dp, end = 16.dp),
+        ) {
+            GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
+                }
+            }
+        }
+    }
     }
 }
 
