@@ -6,7 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -172,11 +175,10 @@ fun LibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Box(
-                                    Modifier.size(52.dp)
-                                        .androidx.compose.foundation.background(
-                                            onGlassColor().copy(alpha = 0.08f),
-                                            androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                                        ),
+                                    Modifier.size(52.dp).background(
+                                        onGlassColor().copy(alpha = 0.08f),
+                                        RoundedCornerShape(10.dp),
+                                    ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(

@@ -256,7 +256,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
 
     override suspend fun setPlaylistSaved(playlist: PlaylistSummary, save: Boolean): Boolean {
         ready()
-        if (sessionStatus() != SessionStatus.LOGGED_IN) return false
+        if (sessionStatus() != SessionStatus.AUTHENTICATED) return false
         val id = playlist.remoteId.toLongOrNull() ?: return false
         val json = runCatching {
             eapi.post(
