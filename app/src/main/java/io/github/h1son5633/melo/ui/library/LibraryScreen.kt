@@ -41,6 +41,7 @@ import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.playlist.playlistMorphSource
 import io.github.h1son5633.melo.ui.components.TrackRow
+import io.github.h1son5633.melo.ui.glass.FloatingSettingsGear
 import io.github.h1son5633.melo.ui.glass.GlassDialog
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
@@ -217,7 +218,7 @@ fun LibraryScreen(
                 .padding(horizontal = 16.dp).padding(top = headerTop),
         ) {
         Row(
-            Modifier.fillMaxWidth().padding(bottom = 14.dp).entrance(0, "library-header"),
+            Modifier.fillMaxWidth().padding(end = 64.dp, bottom = 14.dp).entrance(0, "library-header"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -228,11 +229,6 @@ fun LibraryScreen(
                 Text(
                     "资料库", color = onGlassColor(), fontSize = 34.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                )
-            }
-            if (onSettingsClick != null) {
-                io.github.h1son5633.melo.ui.glass.GlassIconButton(
-                    MeloIcons.Settings, "设置", onClick = onSettingsClick, size = 46.dp, backdropOverride = contentBackdrop,
                 )
             }
         }
@@ -290,6 +286,13 @@ fun LibraryScreen(
             }
         }
 
+        }
+        if (onSettingsClick != null) {
+            FloatingSettingsGear(
+                onClick = onSettingsClick,
+                modifier = Modifier.align(Alignment.TopEnd),
+                backdropOverride = contentBackdrop,
+            )
         }
     }
     if (confirmClear) {

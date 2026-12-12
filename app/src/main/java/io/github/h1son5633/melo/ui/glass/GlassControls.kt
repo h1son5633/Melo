@@ -364,6 +364,25 @@ fun GlassSearchField(
     }
 }
 
+/**
+ * 三页统一设置齿轮：主页/发现/资料库右上角悬浮固定（状态栏下 18dp、右边距 16dp、
+ * 48dp 玻璃圆、23dp 图标），不随内容滑动；搜索页不放。调用方 align(TopEnd)。
+ */
+@Composable
+fun FloatingSettingsGear(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdropOverride: com.kyant.backdrop.Backdrop? = null,
+) {
+    Box(modifier.padding(top = statusBarTopPadding() + 18.dp, end = 16.dp)) {
+        GlassCircleButton(size = 48.dp, backdropOverride = backdropOverride, onClick = onClick) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
+            }
+        }
+    }
+}
+
 @Composable
 fun GlassIconButton(
     icon: ImageVector,

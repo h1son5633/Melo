@@ -42,7 +42,7 @@ import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassChip
-import io.github.h1son5633.melo.ui.glass.GlassIconButton
+import io.github.h1son5633.melo.ui.glass.FloatingSettingsGear
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
@@ -83,14 +83,15 @@ fun BrowseScreen(
             .ifEmpty { playlists }
     }
 
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusBarTopPadding() + 18.dp, bottom = 196.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "header", contentType = "header") {
             Row(
-                Modifier.fillMaxWidth().entrance(0, "browse-header"),
+                Modifier.fillMaxWidth().padding(end = 64.dp).entrance(0, "browse-header"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -101,11 +102,6 @@ fun BrowseScreen(
                     Text(
                         "发现", color = onGlassColor(), fontSize = 34.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                    )
-                }
-                if (onSettingsClick != null) {
-                    GlassIconButton(
-                        MeloIcons.Settings, "设置", onClick = onSettingsClick, size = 46.dp,
                     )
                 }
             }
@@ -273,5 +269,9 @@ private fun BrowsePlaylistCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+    if (onSettingsClick != null) {
+        FloatingSettingsGear(onClick = onSettingsClick, modifier = Modifier.align(Alignment.TopEnd))
+    }
     }
 }

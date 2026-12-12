@@ -49,7 +49,7 @@ import io.github.h1son5633.melo.data.model.PlaylistSummary
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
-import io.github.h1son5633.melo.ui.glass.GlassCircleButton
+import io.github.h1son5633.melo.ui.glass.FloatingSettingsGear
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
@@ -238,16 +238,7 @@ fun HomeScreen(
         item(key = "tail", contentType = "tail") { Spacer(Modifier.height(2.dp)) }
     }
     if (onSettingsClick != null) {
-        Box(
-            Modifier.align(Alignment.TopEnd)
-                .padding(top = statusBarTopPadding() + 18.dp, end = 16.dp),
-        ) {
-            GlassCircleButton(size = 48.dp, onClick = onSettingsClick) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
-                }
-            }
-        }
+        FloatingSettingsGear(onClick = onSettingsClick, modifier = Modifier.align(Alignment.TopEnd))
     }
     }
 }
