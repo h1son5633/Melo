@@ -50,7 +50,7 @@ class NeteaseEapi(
 
     /**
      * 短信登录 EAPI（对齐 MusicOne NeteaseSmsLoginClient 已验证路线）：
-     * iOS 设备头 + 匿名会话 cookie 透传。明文 GET /api/sms/* 在风控下只会笼统失败，
+     * iOS 设备头 + 匿名会话 cookie 透传。明文 GET 短信接口在风控下只会笼统失败，
      * 且发送验证码的 Set-Cookie 会话必须带到登录请求，否则验证码对不上会话。
      * 返回 (HTTP 状态, 响应 JSON)，业务错误码由调用方透传给界面。
      */
