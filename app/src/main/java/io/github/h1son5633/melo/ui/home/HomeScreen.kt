@@ -104,7 +104,26 @@ fun HomeScreen(
             }
         }
         val feed = home.feed
-        if (home.loading && feed == null) {
+        if (home.needsLogin) {
+            item(key = "needs-login", contentType = "placeholder") {
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth().entrance(1, "home-needs-login"),
+                    shape = RoundedCornerShape(28.dp),
+                    role = GlassRole.Card,
+                ) {
+                    Column(
+                        Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("每日推荐", color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("登录后显示", color = secondaryGlassColor(), fontSize = 14.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text("推荐歌单", color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("登录后显示 · 点底栏右下角账号圆圈登录", color = secondaryGlassColor(), fontSize = 14.sp)
+                    }
+                }
+            }
+        } else if (home.loading && feed == null) {
             item(key = "skeleton", contentType = "skeleton") { HomeSkeleton() }
         } else if (feed != null) {
             if (feed.dailyTracks.isNotEmpty()) {

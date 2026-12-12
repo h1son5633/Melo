@@ -42,7 +42,7 @@ data class SettingsState(
     val ncblListenSyncEnabled: Boolean = true,
 )
 
-data class HomeUiState(val loading: Boolean = true, val feed: HomeFeed? = null, val error: String? = null)
+data class HomeUiState(val loading: Boolean = true, val feed: HomeFeed? = null, val error: String? = null, val needsLogin: Boolean = false)
 
 data class SearchUiState(
     val query: String = "",
@@ -227,6 +227,13 @@ class MainViewModel @Inject constructor(
 
     fun loadHome() {
         viewModelScope.launch {
+            // 松果同款：未登录不拉匿名个性化数据，主页显示「登录后显示」
+            val status = runCatching { source.sessionStatus() }.getOrDefault(SessionStatus.GUEST)
+            _sessionStatus.value = status
+            if (status != SessionStatus.AUTHENTICATED) {
+                _home.value = HomeUiState(loading = false, feed = null, needsLogin = true)
+                return@launch
+            }
             // 先读上次快照（规格 §4.2：启动先显示缓存再静默刷新）
             val cached = store.getPlain("home.snapshot.${_sourceId.value}")
             if (cached != null && _home.value.feed == null) {
@@ -275,6 +282,9 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _sessionStatus.value = runCatching { source.sessionStatus() }.getOrDefault(SessionStatus.GUEST)
             _account.value = runCatching { source.account() }.getOrNull()
+            if (_sessionStatus.value == SessionStatus.AUTHENTICATED && _home.value.needsLogin) {
+                loadHome()
+            }
         }
     }
 
@@ -283,6 +293,7 @@ class MainViewModel @Inject constructor(
             runCatching { source.logout() }
             _account.value = null
             _sessionStatus.value = SessionStatus.GUEST
+            _home.value = HomeUiState(loading = false, feed = null, needsLogin = true)
         }
     }
 
