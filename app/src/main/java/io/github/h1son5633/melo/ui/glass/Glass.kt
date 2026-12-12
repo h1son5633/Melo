@@ -284,6 +284,7 @@ fun Modifier.meloGlass(
             // 给透镜加环境 rim 会读成凹坑边缘，故 Lens 不画 highlight，
             // 凸起感由下方 dome 渐变 + 外侧投影（outlineShadow）给。
             highlight = if (role == GlassRole.Lens) null else {
+                {
                 Highlight(
                     width = 1.2.dp,
                     blurRadius = 0.65.dp,
@@ -291,6 +292,7 @@ fun Modifier.meloGlass(
                         intensity = (if (dark) 0.48f else 0.40f) * haloScale,
                     ),
                 ).copy(alpha = (thickness().coerceIn(0f, 1.8f) * 0.85f).coerceAtMost(1f))
+                }
             },
             shadow = null,
             onDrawSurface = {

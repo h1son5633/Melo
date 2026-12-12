@@ -211,6 +211,9 @@ fun BrowseScreen(
                 }
             }
         }
+        if (onSettingsClick != null) {
+            FloatingSettingsGear(onClick = onSettingsClick, modifier = Modifier.align(Alignment.TopEnd))
+        }
     }
 }
 
@@ -269,9 +272,5 @@ private fun BrowsePlaylistCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-    if (onSettingsClick != null) {
-        FloatingSettingsGear(onClick = onSettingsClick, modifier = Modifier.align(Alignment.TopEnd))
-    }
     }
 }
