@@ -111,7 +111,7 @@ fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: 
                 }
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.95f))
-                .border(1.dp, Color.Black.copy(alpha = 0.06f), CircleShape),
+                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
         )
     }
 }

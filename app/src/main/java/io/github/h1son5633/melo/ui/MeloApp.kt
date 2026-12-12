@@ -18,6 +18,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,7 +128,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     var showSettings by remember { mutableStateOf(false) }
     var playlistTheme by remember { mutableStateOf<androidx.compose.ui.graphics.Color?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
-    var showAuth by remember { mutableStateOf(false) }
+    var showAuth by rememberSaveable { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
 
     val webLoginLauncher = rememberLauncherForActivityResult(
@@ -439,8 +442,16 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 键盘弹出时弹层随之上移，不被 adjustResize 顶没
+                        .imePadding()
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        // 弹层容器消费全部点击，scrim 只响应弹层外区域；
+                        // 否则输入框/空白处点击穿透到全屏 scrim 直接关闭
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
                 ) {
                     AuthSheetContent(
                         viewModel = viewModel,

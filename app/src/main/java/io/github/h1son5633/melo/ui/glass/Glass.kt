@@ -224,6 +224,10 @@ fun Modifier.meloGlass(
     washScale: Float = 1f,
     tint: Color? = null,
     haloScale: Float = 1f,
+    // 轮廓黑圈默认关（松果 SharedGlassSurfacePolicy darkOutline=0）；
+    // 仅播放类浮层按松果 unifiedPlaybackGlassShadow 传 0.12。
+    // 与 haloScale（lens/highlight 缩放）拆开，互不影响。
+    outlineStrength: Float = 0f,
 ): Modifier {
     val env = LocalGlass.current
     // 采样只由 sampling 决定，不看 role。Page 绝不回退到 chromeBackdrop：
@@ -244,11 +248,11 @@ fun Modifier.meloGlass(
             listOf(
                 Color.White.copy(alpha = if (env.dark) 0.35f else GlassTokens.highlightAlpha),
                 Color.White.copy(alpha = 0f),
-                Color.Black.copy(alpha = 0.06f),
+                Color.White.copy(alpha = 0f),
             ),
         )
         return this
-            .glassOutlineShadow(shape, strength = { haloScale })
+            .glassOutlineShadow(shape, strength = { outlineStrength })
             .clip(shape)
             .background(fill)
             .border(1.dp, highlight, shape)
@@ -258,7 +262,7 @@ fun Modifier.meloGlass(
     val wash = (if (env.dark) r.washDark else r.washLight) * washScale
     val dark = env.dark
     return this
-        .glassOutlineShadow(shape, strength = { haloScale })
+        .glassOutlineShadow(shape, strength = { outlineStrength })
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
@@ -358,6 +362,7 @@ fun GlassSurface(
     pressScale: Float = 0.035f,
     tint: Color? = null,
     haloScale: Float = 1f,
+    outlineStrength: Float = 0f,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -391,6 +396,7 @@ fun GlassSurface(
             washScale = fillAlpha,
             tint = tint,
             haloScale = haloScale,
+            outlineStrength = outlineStrength,
         )
     if (onClick != null) {
         base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)

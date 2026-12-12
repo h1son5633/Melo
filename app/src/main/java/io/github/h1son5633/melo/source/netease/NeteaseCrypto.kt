@@ -1,5 +1,6 @@
 package io.github.h1son5633.melo.source.netease
 
+import io.github.h1son5633.melo.data.local.SessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -19,9 +20,21 @@ import javax.crypto.spec.SecretKeySpec
  */
 class NeteaseEapi(
     private val client: OkHttpClient,
+    private val store: SessionStore,
     private val cookieHeader: () -> String,
 ) {
-    val deviceId: String = "melo_" + UUID.randomUUID().toString().replace("-", "")
+    // deviceId 持久化固定一个：每次启动随机生成更像异常设备，易触发风控
+    @Volatile private var cachedDeviceId: String? = null
+
+    private suspend fun deviceId(): String {
+        cachedDeviceId?.let { return it }
+        val saved = store.getPlain(DEVICE_ID_KEY)?.takeIf { it.isNotBlank() }
+        val id = saved ?: ("melo_" + UUID.randomUUID().toString().replace("-", "")).also {
+            store.putPlain(DEVICE_ID_KEY, it)
+        }
+        cachedDeviceId = id
+        return id
+    }
 
     private fun cookieMap(): Map<String, String> =
         cookieHeader().split(";").mapNotNull { part ->
@@ -34,7 +47,7 @@ class NeteaseEapi(
         val cookies = cookieMap()
         val header = JSONObject()
             .put("osver", "Microsoft-Windows-10-Professional-build-19045-64bit")
-            .put("deviceId", deviceId)
+            .put("deviceId", deviceId())
             .put("os", "pc")
             .put("appver", "3.1.17.204416")
             .put("versioncode", "140")
@@ -78,6 +91,7 @@ class NeteaseEapi(
             .joinToString("") { "%02x".format(it) }
 
     private companion object {
+        const val DEVICE_ID_KEY = "netease.deviceId"
         const val EAPI_KEY = "e82ckenh8dichen8"
         const val EAPI_UA = "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
     }

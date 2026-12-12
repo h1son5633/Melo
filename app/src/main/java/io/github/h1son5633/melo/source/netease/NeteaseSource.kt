@@ -34,7 +34,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
 
     private val jar = PersistentCookieJar(store, "netease.cookies", "music.163.com")
     private val client = httpClient(jar)
-    private val eapi = NeteaseEapi(client) { jar.headerValue() }
+    private val eapi = NeteaseEapi(client, store) { jar.headerValue() }
     @Volatile private var cachedUserId: String? = null
 
     /** NCBL 同步用：(userId, cookieHeader)，未登录返回 null。 */

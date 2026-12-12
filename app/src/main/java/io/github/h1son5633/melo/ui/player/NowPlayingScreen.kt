@@ -539,6 +539,8 @@ fun NowPlayingScreen(
                         shape = RoundedCornerShape(24.dp),
                         role = GlassRole.Popover,
                         backdropOverride = playerBackdrop,
+                        // 松果 unifiedPlaybackGlassShadow 同类播放菜单强度
+                        outlineStrength = 0.12f,
                     ) {
                         Row(
                             Modifier.padding(6.dp),
