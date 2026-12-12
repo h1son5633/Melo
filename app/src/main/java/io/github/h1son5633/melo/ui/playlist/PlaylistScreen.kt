@@ -98,6 +98,7 @@ fun PlaylistScreen(
     onBack: () -> Unit,
     onPlay: (List<Track>, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onThemeColor: (Color?) -> Unit = {},
     currentStableId: String? = null,
     isPlaying: Boolean = false,
 ) {
@@ -139,6 +140,7 @@ fun PlaylistScreen(
         animationSpec = tween(600),
         label = "playlist-bg",
     )
+    LaunchedEffect(bgColor) { onThemeColor(bgColor) }
     val darkBg = bgColor.luminance() < 0.42f
     val ink = if (darkBg) Color.White else Color(0xFF14141F)
     val inkSecondary = ink.copy(alpha = 0.72f)
@@ -449,7 +451,7 @@ fun PlaylistScreen(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TopCircleButton(MeloIcons.Back, "返回", ink, onBack)
+            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, onBack)
             Text(
                 playlist.name,
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -458,10 +460,10 @@ fun PlaylistScreen(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                     .graphicsLayer { alpha = topBarTitleAlpha },
             )
-            TopCircleButton(MeloIcons.Share, "分享", ink) { sharePlaylist() }
+            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor) { sharePlaylist() }
             Spacer(Modifier.size(10.dp))
             Box {
-                TopCircleButton(MeloIcons.MoreVertical, "更多", ink) { showMenu = !showMenu }
+                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor) { showMenu = !showMenu }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showMenu,
                     enter = fadeIn(tween(200)) + scaleIn(
@@ -505,12 +507,14 @@ private fun TopCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     tint: Color,
+    theme: Color,
     onClick: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.size(46.dp),
         shape = CircleShape,
         role = GlassRole.Shell,
+        tint = theme,
         pressScale = 0.09f,
         onClick = onClick,
     ) {

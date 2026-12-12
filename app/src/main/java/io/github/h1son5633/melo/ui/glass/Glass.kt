@@ -187,6 +187,7 @@ fun Modifier.meloGlass(
     backdropOverride: Backdrop? = null,
     thickness: () -> Float = { 1f },
     washScale: Float = 1f,
+    tint: Color? = null,
 ): Modifier {
     val env = LocalGlass.current
     val backdrop = backdropOverride ?: when (role) {
@@ -244,6 +245,8 @@ fun Modifier.meloGlass(
             onDrawSurface = {
                 val base = if (dark) Color(0xFF14162A) else Color.White
                 drawRect(base.copy(alpha = wash.coerceIn(0f, 0.85f)))
+                // 浮动元素染色（FloatingElementsViewModel 等效）：主题色叠进玻璃
+                if (tint != null) drawRect(tint.copy(alpha = 0.38f))
                 if (dark) drawRect(Color.Black.copy(alpha = GlassTokens.darkOverlayAlpha * 0.5f))
             },
         )
@@ -322,6 +325,7 @@ fun GlassSurface(
     blurRadius: Dp = GlassTokens.smallBlur,
     backdropOverride: Backdrop? = null,
     pressScale: Float = 0.035f,
+    tint: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -352,6 +356,7 @@ fun GlassSurface(
             backdropOverride = backdropOverride,
             thickness = { 1f + 0.45f * press.value },
             washScale = fillAlpha,
+            tint = tint,
         )
     if (onClick != null) {
         base = base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -365,6 +370,7 @@ fun GlassCircleButton(
     size: Dp = 48.dp,
     role: GlassRole = GlassRole.Shell,
     backdropOverride: Backdrop? = null,
+    tint: Color? = null,
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -373,6 +379,7 @@ fun GlassCircleButton(
         shape = CircleShape,
         role = role,
         backdropOverride = backdropOverride,
+        tint = tint,
         pressScale = 0.07f,
         onClick = onClick,
         content = content,

@@ -120,6 +120,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     )
 
     var showSettings by remember { mutableStateOf(false) }
+    var playlistTheme by remember { mutableStateOf<androidx.compose.ui.graphics.Color?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -132,6 +133,22 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
             val sourceId = result.data?.getStringExtra(WebSignInActivity.EXTRA_SOURCE_ID)
             if (sourceId != null) viewModel.onWebLoginFinished(sourceId)
         }
+    }
+
+    // 状态栏明暗跟随歌单主题（FloatingElements systemBarAppearance 等效）
+    val view = androidx.compose.ui.platform.LocalView.current
+    val themeLuminance = playlistTheme?.let {
+        0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue
+    }
+    androidx.compose.runtime.LaunchedEffect(openedPlaylist, themeLuminance, env.dark) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        val lightBars = if (openedPlaylist != null && themeLuminance != null) {
+            themeLuminance >= 0.42f
+        } else {
+            !env.dark
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window, view)
+            .isAppearanceLightStatusBars = lightBars
     }
 
     BackHandler(enabled = showAuth) { showAuth = false }
@@ -291,6 +308,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 viewModel = viewModel,
                                 playlist = playlist,
                                 onBack = { openedPlaylist = null },
+                                onThemeColor = { playlistTheme = it },
                                 onPlay = { tracks, index -> player.playQueue(tracks, index) },
                                 currentStableId = playerState.current?.stableId,
                                 isPlaying = playerState.isPlaying,
@@ -346,6 +364,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 runCatching { pagerState.scrollToPage(anchor, fraction) }
                             }
                         },
+                        tint = if (openedPlaylist != null) playlistTheme else null,
                         avatarUrl = account?.avatarUrl,
                         onAccountClick = { showAuth = true },
                         collapsed = capsuleCollapsed,

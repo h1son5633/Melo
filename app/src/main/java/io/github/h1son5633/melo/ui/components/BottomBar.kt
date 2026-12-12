@@ -113,6 +113,7 @@ fun BottomNavigationCapsule(
     settledIndex: Int,
     onSelect: (Int) -> Unit,
     onDragPosition: (Float) -> Unit,
+    tint: Color? = null,
     avatarUrl: String?,
     onAccountClick: () -> Unit,
     collapsed: Boolean,
@@ -210,6 +211,7 @@ fun BottomNavigationCapsule(
                         shape = CircleShape,
                         role = GlassRole.Shell,
                         thickness = { 1f + 0.13f * pressAnim.value },
+                        tint = tint,
                     ),
             ) {
                 // 透镜药丸：真玻璃（Lens 配方），位置/拉伸在 graphicsLayer 阶段读
@@ -399,7 +401,7 @@ fun BottomNavigationCapsule(
         }
 
         // 最右独立账号圆钮（松果底栏同款）：同高同材质，点开账号选择/登录
-        GlassCircleButton(size = 60.dp, onClick = onAccountClick) {
+        GlassCircleButton(size = 60.dp, tint = tint, onClick = onAccountClick) {
             Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
                 if (avatarUrl != null) {
                     AsyncImage(
