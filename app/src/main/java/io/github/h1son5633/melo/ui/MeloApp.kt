@@ -74,6 +74,7 @@ import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassEnvironment
 import io.github.h1son5633.melo.ui.glass.GlassIconButton
 import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.LocalGlass
 import io.github.h1son5633.melo.ui.glass.MeloBackgroundArt
@@ -402,6 +403,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                         .padding(top = 12.dp, start = 16.dp, end = 16.dp),
                     shape = CircleShape,
                     role = GlassRole.Popover,
+                    sampling = GlassSampling.Chrome,
                     onClick = { player.clearMessage() },
                 ) {
                     Text(

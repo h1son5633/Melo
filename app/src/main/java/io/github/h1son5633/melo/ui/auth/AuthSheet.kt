@@ -49,6 +49,7 @@ import io.github.h1son5633.melo.source.QrStatus
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.glass.GlassIconButton
 import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
@@ -80,6 +81,7 @@ fun AuthSheetContent(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
         role = GlassRole.Popover,
+        sampling = GlassSampling.Chrome,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),

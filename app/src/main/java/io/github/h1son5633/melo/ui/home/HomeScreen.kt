@@ -51,6 +51,7 @@ import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassCircleButton
 import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSegmented
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
@@ -130,6 +131,9 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                         shape = CircleShape,
                         role = GlassRole.Shell,
+                        // 页内玻璃只采背景层：搜索条在 sceneBackdrop 层内，
+                        // 采场景层会自采样成环（v0.2.3 启动卡退主因）
+                        sampling = GlassSampling.Page,
                         haloScale = 0.35f,
                         onClick = onSearchClick,
                     ) {

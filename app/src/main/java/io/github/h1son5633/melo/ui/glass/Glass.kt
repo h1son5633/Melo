@@ -103,6 +103,21 @@ object GlassTokens {
 
 enum class GlassRole { Shell, Lens, Popover, Card }
 
+/**
+ * 玻璃采样语义，与 [GlassRole]（光学配方）完全解耦——role 只决定 blur/bevel/
+ * refraction/wash，绝不决定采样哪一层。
+ *
+ * 铁律（v0.2.1/v0.2.3 启动卡退两次同因）：采样源必须是玻璃的兄弟、不能是祖先。
+ * - [Page]（默认）：玻璃位于 sceneBackdrop 的 layerBackdrop 层内部（各页面、
+ *   设置页、歌单页内的一切玻璃，包括 Shell/Popover 角色），只采样背景层
+ *   bgBackdrop。页内玻璃若采样 sceneBackdrop，等于把包含自身的层画回自己，
+ *   首帧图形管线成环卡死。
+ * - [Chrome]：玻璃位于 sceneBackdrop 层外（底栏胶囊/迷你播放器/账号圆/
+ *   消息条/登录弹层）或独立 Popup 窗口（歌单菜单）时才显式传，采样
+ *   sceneBackdrop（背景+页面内容）。
+ */
+enum class GlassSampling { Page, Chrome }
+
 private data class GlassRecipe(
     val blurDp: Float,
     val bevelDp: Float,
@@ -130,9 +145,9 @@ data class GlassEnvironment(
     val strength: Float = 0.7f,
     val reduceMotion: Boolean = false,
     val reduceTransparency: Boolean = false,
-    /** 背景渐变采样层，页内卡片用。 */
+    /** 背景渐变采样层（bgBackdrop），[GlassSampling.Page] 用。 */
     val backdrop: Backdrop? = null,
-    /** 背景+页面内容采样层，底栏/迷你播放器/弹层等浮层用。 */
+    /** 背景+页面内容采样层（sceneBackdrop），仅 [GlassSampling.Chrome] 用。 */
     val chromeBackdrop: Backdrop? = null,
 )
 
@@ -203,6 +218,7 @@ fun Modifier.glassOutlineShadow(shape: Shape, strength: () -> Float = { 1f }): M
 fun Modifier.meloGlass(
     shape: Shape,
     role: GlassRole = GlassRole.Card,
+    sampling: GlassSampling = GlassSampling.Page,
     backdropOverride: Backdrop? = null,
     thickness: () -> Float = { 1f },
     washScale: Float = 1f,
@@ -210,9 +226,11 @@ fun Modifier.meloGlass(
     haloScale: Float = 1f,
 ): Modifier {
     val env = LocalGlass.current
-    val backdrop = backdropOverride ?: when (role) {
-        GlassRole.Shell, GlassRole.Popover -> env.chromeBackdrop ?: env.backdrop
-        else -> env.backdrop ?: env.chromeBackdrop
+    // 采样只由 sampling 决定，不看 role。Page 绝不回退到 chromeBackdrop：
+    // 背景层缺失时宁可走下方实心降级，也不能让页内玻璃采样包含自身的场景层。
+    val backdrop = backdropOverride ?: when (sampling) {
+        GlassSampling.Page -> env.backdrop
+        GlassSampling.Chrome -> env.chromeBackdrop ?: env.backdrop
     }
     if (env.reduceTransparency || Build.VERSION.SDK_INT < 31 || backdrop == null) {
         val fill = if (env.reduceTransparency) {
@@ -333,6 +351,7 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(GlassTokens.cardCorner),
     role: GlassRole = GlassRole.Card,
+    sampling: GlassSampling = GlassSampling.Page,
     fillAlpha: Float = 1f,
     blurRadius: Dp = GlassTokens.smallBlur,
     backdropOverride: Backdrop? = null,
@@ -366,6 +385,7 @@ fun GlassSurface(
         .meloGlass(
             shape = shape,
             role = role,
+            sampling = sampling,
             backdropOverride = backdropOverride,
             thickness = { 1f + 0.45f * press.value },
             washScale = fillAlpha,
@@ -382,9 +402,11 @@ fun GlassSurface(
 fun GlassCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
-    // 默认 Card（采样背景层）：页内按钮位于 sceneBackdrop 层内部，
-    // 若采样 scene 会自采样成环（v0.2.1 启动卡退主因）。浮层钮需显式传 Shell。
     role: GlassRole = GlassRole.Card,
+    // 默认 Page（采样背景层）：页内按钮位于 sceneBackdrop 层内部，
+    // 采样 scene 会自采样成环（v0.2.1/v0.2.3 启动卡退主因）。
+    // 层外浮层钮（如底栏账号圆）才显式传 Chrome。
+    sampling: GlassSampling = GlassSampling.Page,
     backdropOverride: Backdrop? = null,
     tint: Color? = null,
     onClick: () -> Unit,
@@ -394,6 +416,7 @@ fun GlassCircleButton(
         modifier = modifier.size(size),
         shape = CircleShape,
         role = role,
+        sampling = sampling,
         backdropOverride = backdropOverride,
         tint = tint,
         haloScale = 0f,

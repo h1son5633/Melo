@@ -74,6 +74,7 @@ import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.MainViewModel
 import io.github.h1son5633.melo.ui.components.PlayingBars
 import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
@@ -479,6 +480,7 @@ fun PlaylistScreen(
                                         modifier = Modifier.width(208.dp),
                                         shape = RoundedCornerShape(22.dp),
                                         role = GlassRole.Popover,
+                                        sampling = GlassSampling.Chrome,
                                         tint = bgColor,
                                         haloScale = 0.35f,
                                     ) {
@@ -584,6 +586,7 @@ fun PlaylistScreen(
                                 modifier = Modifier.width(196.dp),
                                 shape = RoundedCornerShape(22.dp),
                                 role = GlassRole.Popover,
+                                sampling = GlassSampling.Chrome,
                                 tint = bgColor,
                                 haloScale = 0.35f,
                             ) {

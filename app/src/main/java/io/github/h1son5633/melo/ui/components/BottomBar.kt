@@ -76,6 +76,7 @@ import coil3.compose.AsyncImage
 import io.github.h1son5633.melo.data.model.Track
 import io.github.h1son5633.melo.ui.glass.GlassCircleButton
 import io.github.h1son5633.melo.ui.glass.GlassRole
+import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSurface
 import io.github.h1son5633.melo.ui.glass.LocalGlass
 import io.github.h1son5633.melo.ui.glass.MeloIcons
@@ -197,6 +198,7 @@ fun BottomNavigationCapsule(
                     .meloGlass(
                         shape = CircleShape,
                         role = GlassRole.Shell,
+                        sampling = GlassSampling.Chrome,
                         thickness = { 1f + 0.13f * pressAnim.value },
                         tint = tint,
                     ),
@@ -218,6 +220,7 @@ fun BottomNavigationCapsule(
                         .meloGlass(
                             shape = CircleShape,
                             role = GlassRole.Lens,
+                            sampling = GlassSampling.Chrome,
                             thickness = { 0.63f + 0.88f * pressAnim.value },
                         ),
                 )
@@ -370,7 +373,7 @@ fun BottomNavigationCapsule(
         }
 
         // 最右独立账号圆钮（松果底栏同款）：同高同材质，点开账号选择/登录
-        GlassCircleButton(size = 60.dp, role = GlassRole.Shell, tint = tint, onClick = onAccountClick) {
+        GlassCircleButton(size = 60.dp, role = GlassRole.Shell, sampling = GlassSampling.Chrome, tint = tint, onClick = onAccountClick) {
             Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
                 if (avatarUrl != null) {
                     AsyncImage(
@@ -459,6 +462,7 @@ fun MiniPlayer(
                     },
                 shape = CircleShape,
                 role = GlassRole.Shell,
+                sampling = GlassSampling.Chrome,
                 onClick = onOpen,
             ) {
                 Row(
