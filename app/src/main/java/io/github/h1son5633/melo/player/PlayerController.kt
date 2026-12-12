@@ -73,6 +73,16 @@ class PlayerController @Inject constructor(
     private var sleepJob: Job? = null
     private var consecutiveFailures = 0
 
+    private val listenSync = ListenSync(
+        netease = { registry.get("netease") as? io.github.h1son5633.melo.source.netease.NeteaseSource },
+        scope = scope,
+    )
+
+    fun setNcblSyncEnabled(enabled: Boolean) {
+        listenSync.enabled = enabled
+        if (!enabled) listenSync.finish(completed = false)
+    }
+
     private val addressCache = mutableMapOf<String, PlaybackAddress>()
     private val alternativeIndex = mutableMapOf<String, Int>()
     private val cacheMaxBytes: Long = runBlocking(Dispatchers.IO) {
@@ -123,9 +133,12 @@ class PlayerController @Inject constructor(
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.value = _state.value.copy(isPlaying = isPlaying)
+                if (!isPlaying) listenSync.onCheckpoint()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // NCBL：先结算旧会话（AUTO=播完），再切到新曲
+                listenSync.finish(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 val index = player.currentMediaItemIndex
                 _state.value = _state.value.copy(currentIndex = index)
                 consecutiveFailures = 0
@@ -145,6 +158,10 @@ class PlayerController @Inject constructor(
                 _state.value = _state.value.copy(durationMs = player.duration.coerceAtLeast(0L))
             }
         })
+        scope.launch {
+            listenSync.enabled =
+                store.getPlain("settings.ncblListenSync")?.toBooleanStrictOrNull() ?: true
+        }
         scope.launch { restoreQueue() }
         scope.launch {
             while (true) {
@@ -152,6 +169,7 @@ class PlayerController @Inject constructor(
                     positionMs = player.currentPosition.coerceAtLeast(0L),
                     durationMs = player.duration.coerceAtLeast(0L),
                 )
+                listenSync.onTick(_state.value.current, player.isPlaying)
                 delay(500)
             }
         }
@@ -175,7 +193,7 @@ class PlayerController @Inject constructor(
 
     fun next() { if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
     fun previous() { if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() }
-    fun seekTo(positionMs: Long) { player.seekTo(positionMs) }
+    fun seekTo(positionMs: Long) { listenSync.onCheckpoint(); player.seekTo(positionMs) }
 
     fun setMode(mode: PlayMode) {
         _state.value = _state.value.copy(mode = mode)

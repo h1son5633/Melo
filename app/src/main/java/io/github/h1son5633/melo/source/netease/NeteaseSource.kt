@@ -23,8 +23,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 网易云音源。接口路径迁移自 MusicOne source-packs/netease 中实际使用的
- * music.163.com /api 与 interface.music.163.com 二维码登录端点（见该包源码中的 URL 清单）。
+ * 网易云音源。接口按松果已验证的那套对齐：扫码登录走 EAPI（type=3），
+ * 播放地址走 player/url/v1 level 版，搜索走 search/get/web，
+ * 歌单详情 v6 + v3/song/detail 分批补全，歌词 lyric/v1。
  */
 class NeteaseSource(store: SessionStore) : MusicSource {
     override val id = "netease"
@@ -33,6 +34,16 @@ class NeteaseSource(store: SessionStore) : MusicSource {
 
     private val jar = PersistentCookieJar(store, "netease.cookies", "music.163.com")
     private val client = httpClient(jar)
+    private val eapi = NeteaseEapi(client) { jar.headerValue() }
+    @Volatile private var cachedUserId: String? = null
+
+    /** NCBL 同步用：(userId, cookieHeader)，未登录返回 null。 */
+    suspend fun ncblSession(): Pair<String, String>? {
+        ready()
+        if (!jar.hasCookie("MUSIC_U")) return null
+        val uid = cachedUserId ?: account()?.id ?: return null
+        return uid to jar.headerValue()
+    }
 
     private suspend fun ready() = jar.ensureLoaded()
 
@@ -45,11 +56,15 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     override suspend fun account(): AccountInfo? {
         ready()
         val json = runCatching {
-            client.getJson("https://music.163.com/api/nuser/account/get")
+            client.getJson(
+                "https://music.163.com/api/nuser/account/get?timestamp=${System.currentTimeMillis()}",
+            )
         }.getOrNull() ?: return null
+        if (json.optInt("code") != 200) return null
         val profile = json.optJSONObject("profile") ?: return null
         val uid = profile.optLong("userId", 0L)
         if (uid == 0L) return null
+        cachedUserId = uid.toString()
         return AccountInfo(uid.toString(), profile.optString("nickname"), profile.optString("avatarUrl").ifBlank { null })
     }
 
@@ -57,20 +72,23 @@ class NeteaseSource(store: SessionStore) : MusicSource {
 
     override suspend fun beginQrLogin(): QrChallenge? {
         ready()
-        val json = client.postFormJson(
-            "https://interface.music.163.com/api/login/qrcode/unikey",
-            mapOf("type" to "3"),
-        )
+        // 松果验证：扫码必须 EAPI + type=3，明文直连扫码端会拒 key
+        val json = eapi.post("/api/login/qrcode/unikey", JSONObject().put("type", 3))
         val key = json.optString("unikey").ifBlank { return null }
         return QrChallenge(key, "https://music.163.com/login?codekey=$key")
     }
 
     override suspend fun pollQrLogin(key: String): QrStatus {
-        val json = client.getJson(
-            "https://interface.music.163.com/api/login/qrcode/client/login?key=${Uri.encode(key)}&type=3",
+        val json = eapi.post(
+            "/api/login/qrcode/client/login",
+            JSONObject().put("key", key).put("type", 3),
         )
         return when (json.optInt("code")) {
-            803 -> QrStatus.SUCCESS
+            803 -> {
+                // 803 的凭证在响应体 cookie 字段里，Set-Cookie 由罐收走，两路合并
+                json.optString("cookie").ifBlank { null }?.let { importWebCookies(it) }
+                QrStatus.SUCCESS
+            }
             802 -> QrStatus.SCANNED
             800 -> QrStatus.EXPIRED
             else -> QrStatus.WAITING
@@ -132,7 +150,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         ready()
         val typeCode = when (type) { SearchType.SONG -> 1; SearchType.ALBUM -> 10; SearchType.ARTIST -> 100 }
         val json = client.getJson(
-            "https://music.163.com/api/search/get?s=${Uri.encode(keyword)}&type=$typeCode&limit=40&offset=0",
+            "https://music.163.com/api/search/get/web?s=${Uri.encode(keyword)}&type=$typeCode&limit=40&offset=0",
         )
         val result = json.optJSONObject("result") ?: return emptyList()
         if (type != SearchType.SONG) {
@@ -142,7 +160,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                 val albums = result.optJSONArray("albums") ?: return emptyList()
                 val firstId = albums.optJSONObject(0)?.optLong("id", 0L) ?: 0L
                 if (firstId == 0L) return emptyList()
-                val albumJson = client.getJson("https://music.163.com/api/album/$firstId")
+                val albumJson = client.getJson("https://music.163.com/api/v1/album/$firstId")
                 return albumJson.optJSONArray("songs").toTracks()
             }
             val artists = result.optJSONArray("artists") ?: return emptyList()
@@ -157,66 +175,145 @@ class NeteaseSource(store: SessionStore) : MusicSource {
     override suspend fun searchPlaylists(keyword: String): List<PlaylistSummary> {
         ready()
         val json = client.getJson(
-            "https://music.163.com/api/search/get?s=${Uri.encode(keyword)}&type=1000&limit=30&offset=0",
+            "https://music.163.com/api/search/get/web?s=${Uri.encode(keyword)}&type=1000&limit=30&offset=0",
         )
         return json.optJSONObject("result")?.optJSONArray("playlists").toPlaylists()
     }
 
     override suspend fun playlistTracks(playlistId: String): List<Track> {
         ready()
-        val json = client.getJson("https://music.163.com/api/v6/playlist/detail?id=$playlistId")
+        val json = client.getJson(
+            "https://music.163.com/api/v6/playlist/detail?id=$playlistId&n=100000&s=0",
+        )
         val playlist = json.optJSONObject("playlist") ?: return emptyList()
         val tracks = playlist.optJSONArray("tracks").toTracks()
-        if (tracks.isNotEmpty()) return tracks
-        val ids = playlist.optJSONArray("trackIds") ?: return emptyList()
+        val ids = playlist.optJSONArray("trackIds") ?: return tracks
         val idList = (0 until ids.length()).mapNotNull { ids.optJSONObject(it)?.optLong("id") }
-        return idList.chunked(100).flatMap { chunk ->
-            val detail = client.getJson(
-                "https://music.163.com/api/song/detail/?ids=${Uri.encode(chunk.toString())}",
-            )
-            detail.optJSONArray("songs").toTracks()
+        if (tracks.size >= idList.size) return tracks
+        // tracks 被截断时按 trackIds 分批拉 v3 详情并按原顺序组装（松果同款）
+        val byId = tracks.associateBy { it.remoteId }.toMutableMap()
+        val missing = idList.filter { it.toString() !in byId }
+        missing.chunked(200).forEach { chunk ->
+            val c = chunk.joinToString(",", "[", "]") { "{\"id\":$it}" }
+            val detail = runCatching {
+                client.getJson("https://music.163.com/api/v3/song/detail?c=${Uri.encode(c)}")
+            }.getOrNull()
+            detail?.optJSONArray("songs").toTracks().forEach { byId[it.remoteId] = it }
         }
+        return idList.mapNotNull { byId[it.toString()] }
     }
 
     override suspend fun resolve(track: Track, quality: String): PlaybackAddress {
         ready()
-        val br = when (quality) { "lossless" -> 999000; "high" -> 320000; else -> 192000 }
-        val json = runCatching {
-            client.getJson(
-                "https://music.163.com/api/song/enhance/player/url?id=${track.remoteId}" +
-                    "&ids=${Uri.encode("[${track.remoteId}]")}&br=$br",
-            )
-        }.getOrNull()
-        val item = json?.optJSONArray("data")?.optJSONObject(0)
-        val url = item?.optString("url").orEmpty()
-        val outer = "https://music.163.com/song/media/outer/url?id=${track.remoteId}.mp3"
+        // 松果同款：player/url/v1 + level 音质（旧 br 版拿不到账号音质协商）
+        val levels = when (quality) {
+            "lossless" -> listOf("lossless", "exhigh", "standard")
+            "high" -> listOf("exhigh", "standard")
+            else -> listOf("standard")
+        }
         val headers = mapOf("Referer" to "https://music.163.com/")
-        val expiresAt = System.currentTimeMillis() + 18 * 60_000L
-        if (url.isBlank()) {
-            if (item == null) return PlaybackAddress(
-                url = outer,
+        val outer = "https://music.163.com/song/media/outer/url?id=${track.remoteId}.mp3"
+        var sawItem = false
+        for (level in levels) {
+            val json = runCatching {
+                client.postFormJson(
+                    "https://music.163.com/api/song/enhance/player/url/v1",
+                    mapOf(
+                        "ids" to "[${track.remoteId}]",
+                        "level" to level,
+                        "encodeType" to "flac",
+                    ),
+                )
+            }.getOrNull() ?: continue
+            val item = json.optJSONArray("data")?.optJSONObject(0) ?: continue
+            sawItem = true
+            val url = item.optString("url")
+            if (url.isBlank()) continue
+            val expiSec = item.optLong("expi", 0L)
+            val expiresAt = if (expiSec > 0) {
+                System.currentTimeMillis() + expiSec * 1000L
+            } else {
+                System.currentTimeMillis() + 18 * 60_000L
+            }
+            return PlaybackAddress(
+                url = url,
                 headers = headers,
+                alternatives = listOf(outer),
                 cacheIdentity = track.stableId,
                 expiresAtEpochMs = expiresAt,
             )
-            throw PlaybackPermissionException("当前账号无此曲目的播放权限")
         }
-        return PlaybackAddress(
-            url = url,
-            headers = headers,
-            alternatives = listOf(outer),
-            cacheIdentity = track.stableId,
-            expiresAtEpochMs = expiresAt,
-        )
+        if (!sawItem) {
+            return PlaybackAddress(
+                url = outer,
+                headers = headers,
+                cacheIdentity = track.stableId,
+                expiresAtEpochMs = System.currentTimeMillis() + 18 * 60_000L,
+            )
+        }
+        throw PlaybackPermissionException("当前账号无此曲目的播放权限")
     }
 
     override suspend fun lyrics(track: Track): Lyrics {
         ready()
-        val json = client.getJson("https://music.163.com/api/song/lyric?id=${track.remoteId}&lv=1&tv=1")
-        val lrc = json.optJSONObject("lrc")?.optString("lyric")
-        val tlyric = json.optJSONObject("tlyric")?.optString("lyric")
-        return LrcParser.parse(lrc, tlyric)
+        // 松果同款：lyric/v1 公开版为主（含逐字 yrc），旧版 lv=-1 兜底
+        val v1 = runCatching {
+            client.getJson(
+                "https://music.163.com/api/song/lyric/v1?cp=false&lv=0&tv=0&rv=0&kv=0" +
+                    "&yv=0&ytv=0&yrv=0&id=${track.remoteId}",
+            )
+        }.getOrNull()
+        var lrc = v1?.optJSONObject("lrc")?.optString("lyric")
+        var tlyric = v1?.optJSONObject("tlyric")?.optString("lyric")
+        val yrc = v1?.optJSONObject("yrc")?.optString("lyric")
+        if (lrc.isNullOrBlank() && !yrc.isNullOrBlank()) lrc = yrcToLrc(yrc)
+        if (lrc.isNullOrBlank()) {
+            val old = runCatching {
+                client.getJson(
+                    "https://music.163.com/api/song/lyric?lv=-1&kv=-1&tv=-1&id=${track.remoteId}",
+                )
+            }.getOrNull()
+            lrc = old?.optJSONObject("lrc")?.optString("lyric")
+            if (tlyric.isNullOrBlank()) tlyric = old?.optJSONObject("tlyric")?.optString("lyric")
+        }
+        return LrcParser.parse(lrc?.let { stripCreditJsonLines(it) }, tlyric)
     }
+
+    /** lyric/v1 的 lrc 头部是逐行 JSON 制作人员行，转回普通 LRC 行。 */
+    private fun stripCreditJsonLines(lrc: String): String =
+        lrc.lines().joinToString("\n") { line ->
+            val trimmed = line.trim()
+            if (trimmed.startsWith("{")) {
+                runCatching {
+                    val obj = JSONObject(trimmed)
+                    val t = obj.optLong("t", 0L)
+                    val text = obj.optJSONArray("c")?.let { arr ->
+                        (0 until arr.length()).joinToString("") {
+                            arr.optJSONObject(it)?.optString("tx").orEmpty()
+                        }
+                    }.orEmpty()
+                    val mm = (t / 60000).toString().padStart(2, '0')
+                    val ss = ((t % 60000) / 1000).toString().padStart(2, '0')
+                    val xx = ((t % 1000) / 10).toString().padStart(2, '0')
+                    "[$mm:$ss.$xx]$text"
+                }.getOrDefault(line)
+            } else {
+                line
+            }
+        }
+
+    /** YRC 逐字格式 [行始,时长](字始,时长,0)字 转 LRC 行。 */
+    private fun yrcToLrc(yrc: String): String =
+        yrc.lines().mapNotNull { line ->
+            val head = Regex("^\\[(\\d+),\\d+]").find(line) ?: return@mapNotNull null
+            val t = head.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+            val text = line.substring(head.value.length)
+                .replace(Regex("\\(\\d+,\\d+,\\d+\)"), "")
+            val mm = (t / 60000).toString().padStart(2, '0')
+            val ss = ((t % 60000) / 1000).toString().padStart(2, '0')
+            val xx = ((t % 1000) / 10).toString().padStart(2, '0')
+            "[$mm:$ss.$xx]$text"
+        }.joinToString("\n")
 
     private fun parseSong(song: JSONObject): Track {
         val artists = song.optJSONArray("artists")?.let { arr ->

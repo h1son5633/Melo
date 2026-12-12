@@ -85,7 +85,10 @@ suspend fun OkHttpClient.getJson(url: String, headers: Map<String, String> = emp
     withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url)
             .header("User-Agent", USER_AGENT)
-            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .apply {
+                if (url.contains("music.163.com")) header("Referer", "https://music.163.com/")
+                headers.forEach { (k, v) -> header(k, v) }
+            }
             .build()
         newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -101,7 +104,10 @@ suspend fun OkHttpClient.postFormJson(
     val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
     val request = Request.Builder().url(url).post(body)
         .header("User-Agent", USER_AGENT)
-        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .apply {
+            if (url.contains("music.163.com")) header("Referer", "https://music.163.com/")
+            headers.forEach { (k, v) -> header(k, v) }
+        }
         .build()
     newCall(request).execute().use { response ->
         if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -113,7 +119,10 @@ suspend fun OkHttpClient.getText(url: String, headers: Map<String, String> = emp
     withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url)
             .header("User-Agent", USER_AGENT)
-            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .apply {
+                if (url.contains("music.163.com")) header("Referer", "https://music.163.com/")
+                headers.forEach { (k, v) -> header(k, v) }
+            }
             .build()
         newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")

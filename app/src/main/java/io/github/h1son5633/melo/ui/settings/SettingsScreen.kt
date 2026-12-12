@@ -56,6 +56,7 @@ fun SettingsScreen(
     onSleepTimer: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onQualityChange: ((String) -> Unit)? = null,
+    onNcblSyncChange: ((Boolean) -> Unit)? = null,
 ) {
     val settings by viewModel.settings.collectAsState()
     val account by viewModel.account.collectAsState()
@@ -198,6 +199,10 @@ fun SettingsScreen(
                 }
                 SettingSwitchRow("减少透明度", settings.reduceTransparency) { value ->
                     viewModel.updateSettings { it.copy(reduceTransparency = value) }
+                }
+                SettingSwitchRow("同步聆听时长到网易云", settings.ncblListenSyncEnabled) { value ->
+                    viewModel.updateSettings { it.copy(ncblListenSyncEnabled = value) }
+                    onNcblSyncChange?.invoke(value)
                 }
             }
         }

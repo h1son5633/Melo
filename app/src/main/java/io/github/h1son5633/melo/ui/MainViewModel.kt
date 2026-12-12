@@ -38,6 +38,7 @@ data class SettingsState(
     val reduceTransparency: Boolean = false,
     val quality: String = "high",
     val cacheMb: Int = 512,
+    val ncblListenSyncEnabled: Boolean = true,
 )
 
 data class HomeUiState(val loading: Boolean = true, val feed: HomeFeed? = null, val error: String? = null)
@@ -130,6 +131,9 @@ class MainViewModel @Inject constructor(
             }
             store.getPlain("settings.cacheMb")?.toIntOrNull()?.let { v ->
                 _settings.value = _settings.value.copy(cacheMb = v.coerceIn(64, 2048))
+            }
+            store.getPlain("settings.ncblListenSync")?.toBooleanStrictOrNull()?.let { v ->
+                _settings.value = _settings.value.copy(ncblListenSyncEnabled = v)
             }
             store.getPlain("source.current")?.let { _sourceId.value = it }
             store.getPlain("search.history")?.let { raw ->
@@ -311,6 +315,7 @@ class MainViewModel @Inject constructor(
             store.putPlain("settings.reduceTransparency", s.reduceTransparency.toString())
             store.putPlain("settings.quality", s.quality)
             store.putPlain("settings.cacheMb", s.cacheMb.toString())
+            store.putPlain("settings.ncblListenSync", s.ncblListenSyncEnabled.toString())
         }
     }
 

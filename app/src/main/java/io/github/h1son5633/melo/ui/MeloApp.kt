@@ -288,6 +288,7 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                                 onLoginClick = { showAuth = true },
                                 onSleepTimer = { minutes -> player.setSleepTimer(minutes) },
                                 onQualityChange = { quality -> player.setQuality(quality) },
+                                onNcblSyncChange = { enabled -> player.setNcblSyncEnabled(enabled) },
                             )
                         }
                     }
