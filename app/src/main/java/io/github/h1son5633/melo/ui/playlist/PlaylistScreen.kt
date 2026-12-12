@@ -106,6 +106,7 @@ fun PlaylistScreen(
     val listState = rememberLazyListState()
     var showMenu by remember { mutableStateOf(false) }
     var savedAll by remember(playlist.remoteId) { mutableStateOf(false) }
+    var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
 
     // 封面取色
     var dominant by remember(playlist.coverUrl) { mutableStateOf<Color?>(null) }
@@ -226,17 +227,23 @@ fun PlaylistScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        // extend_color_gradient：下半部 250dp 透明→bgColor
                         Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        bgColor.copy(alpha = 0.25f),
-                                        bgColor,
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, bgColor),
                                     ),
-                                    startY = 320f,
                                 ),
-                            ),
+                        )
+                        // legibility_gradient：顶部 120dp 压暗，保状态栏/浮动按钮可读
+                        Box(
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent),
+                                    ),
+                                ),
                         )
                     }
                     Column(
@@ -276,21 +283,21 @@ fun PlaylistScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp)
                         .entrance(0, "playlist-actions"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {
                     GlassSurface(
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(48.dp),
                         shape = CircleShape,
                         role = GlassRole.Shell,
                         pressScale = 0.08f,
                         onClick = { if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0) },
                     ) {
-                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(MeloIcons.Shuffle, "随机播放", tint = ink, modifier = Modifier.size(24.dp))
                         }
                     }
                     Box(
-                        modifier = Modifier.weight(1f).height(56.dp)
+                        modifier = Modifier.size(width = 160.dp, height = 48.dp)
                             .shadow(14.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f))
                             .clip(CircleShape)
                             .background(playButtonBg)
@@ -309,13 +316,13 @@ fun PlaylistScreen(
                         }
                     }
                     GlassSurface(
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(48.dp),
                         shape = CircleShape,
                         role = GlassRole.Shell,
                         pressScale = 0.08f,
                         onClick = { saveAll() },
                     ) {
-                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 if (savedAll) MeloIcons.Check else MeloIcons.Plus,
                                 "收藏全部", tint = ink, modifier = Modifier.size(24.dp),
@@ -333,8 +340,11 @@ fun PlaylistScreen(
                         append("。在 Melo 里播放、随机或收藏整张歌单。")
                     },
                     color = inkSecondary, fontSize = 15.sp, lineHeight = 21.sp,
+                    maxLines = if (descExpanded) 6 else 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 28.dp, vertical = 12.dp)
+                        .clickable { descExpanded = !descExpanded }
                         .entrance(1, "playlist-desc"),
                 )
             }
@@ -415,6 +425,19 @@ fun PlaylistScreen(
                     Box(
                         Modifier.fillMaxWidth().height(0.7.dp)
                             .background(ink.copy(alpha = 0.16f)),
+                    )
+                }
+            }
+
+            // footer：歌曲数 + 总时长（playlist_page_footer 等效）
+            if (tracks.isNotEmpty()) {
+                item(key = "footer", contentType = "footer") {
+                    val totalMinutes = tracks.sumOf { it.durationMs } / 60000
+                    Text(
+                        "${tracks.size} 首歌" +
+                            if (totalMinutes > 0) "，${totalMinutes / 60} 小时 ${totalMinutes % 60} 分钟" else "",
+                        color = inkSecondary, fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
                     )
                 }
             }
