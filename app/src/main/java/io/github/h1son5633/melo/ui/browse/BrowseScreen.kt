@@ -125,6 +125,18 @@ fun BrowseScreen(
             }
         }
 
+        if (home.needsLogin) {
+            item(key = "needs-login", contentType = "placeholder") {
+                GlassSurface(modifier = Modifier.fillMaxWidth(), role = GlassRole.Card) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("热门歌单", color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("登录后显示", color = secondaryGlassColor(), fontSize = 14.sp)
+                        Text("为你推荐", color = onGlassColor(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("登录后显示 · 搜索仍可使用", color = secondaryGlassColor(), fontSize = 14.sp)
+                    }
+                }
+            }
+        }
         if (home.loading && feed == null) {
             item(key = "loading", contentType = "loading") {
                 GlassSurface(modifier = Modifier.fillMaxWidth(), role = GlassRole.Card) {
