@@ -375,7 +375,7 @@ fun FloatingSettingsGear(
     backdropOverride: com.kyant.backdrop.Backdrop? = null,
 ) {
     Box(modifier.padding(top = statusBarTopPadding() + 18.dp, end = 16.dp)) {
-        GlassCircleButton(size = 48.dp, backdropOverride = backdropOverride, onClick = onClick) {
+        GlassCircleButton(size = 48.dp, role = GlassRole.Shell, backdropOverride = backdropOverride, onClick = onClick) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 Icon(MeloIcons.Settings, "设置", tint = onGlassColor(), modifier = Modifier.size(23.dp))
             }

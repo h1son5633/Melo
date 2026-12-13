@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 
@@ -124,3 +125,85 @@ fun GlassListRow(onClick: () -> Unit, modifier: Modifier = Modifier, content: @C
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
+
+/**
+ * 松果菜单 morph 等效：菜单表面从源按钮尺寸（anchorSize）展开到目标尺寸，
+ * 单一 progress 驱动宽高/圆角，spring 临界阻尼（开 stiffness 500、关 620），
+ * 内容固定最终尺寸被裁切揭示、不淡入。关闭先 morph 收回再真正 dismiss，
+ * 中途点按行直接执行并收回。采样 Chrome（Popup 独立窗口，采场景层）。
+ */
+@Composable
+fun MorphGlassMenu(
+    anchorSize: Dp,
+    targetWidth: Dp,
+    targetHeight: Dp,
+    tint: Color? = null,
+    backdropOverride: com.kyant.backdrop.Backdrop? = null,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val progress = androidx.compose.runtime.remember {
+        androidx.compose.animation.core.Animatable(0f)
+    }
+    var closing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        progress.animateTo(
+            1f,
+            androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 500f),
+        )
+    }
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            progress.animateTo(
+                0f,
+                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 620f),
+            )
+            onDismiss()
+        }
+    }
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = androidx.compose.ui.unit.IntOffset(
+            0,
+            with(androidx.compose.ui.platform.LocalDensity.current) { (anchorSize + 4.dp).roundToPx() },
+        ),
+        onDismissRequest = { close() },
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        val p = progress.value.coerceIn(0f, 1f)
+        // 宽领先高稍滞后（松果 ReferenceCardMorph surfaceAt 的 shoulder 读法）
+        val shoulder = p * (1f - p)
+        val w = anchorSize + (targetWidth - anchorSize) * (p + 0.12f * shoulder).coerceIn(0f, 1f)
+        val h = anchorSize + (targetHeight - anchorSize) * (p - 0.08f * shoulder).coerceIn(0f, 1f)
+        GlassSurface(
+            modifier = Modifier.size(width = w, height = h),
+            shape = RoundedCornerShape(
+                (anchorSize / 2) + (30.dp - anchorSize / 2) * p,
+            ),
+            role = GlassRole.Popover,
+            sampling = GlassSampling.Chrome,
+            backdropOverride = backdropOverride,
+            tint = tint,
+            haloScale = 0.8f,
+        ) {
+            // 内容按最终尺寸排版，表面生长裁切揭示；行点击由内容自行 close 后执行，
+            // 这里把 close 经 CompositionLocal 暴露不便，改为内容点击先执行再由
+            // 调用方状态变更卸载——为保留收回动画，内容应调用 MorphMenuClose.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalMorphMenuClose provides { close() },
+            ) {
+                Column(
+                    Modifier.size(width = targetWidth, height = targetHeight)
+                        .padding(8.dp),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+val LocalMorphMenuClose =
+    androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }

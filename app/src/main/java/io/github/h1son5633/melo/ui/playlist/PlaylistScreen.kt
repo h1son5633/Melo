@@ -76,6 +76,10 @@ import io.github.h1son5633.melo.ui.components.PlayingBars
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSurface
+import io.github.h1son5633.melo.ui.glass.LocalMorphMenuClose
+import io.github.h1son5633.melo.ui.glass.MorphGlassMenu
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.h1son5633.melo.ui.glass.MeloIcons
 import io.github.h1son5633.melo.ui.glass.entrance
 import kotlinx.coroutines.Dispatchers
@@ -119,8 +123,10 @@ fun PlaylistScreen(
     }
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    // 不再嵌套全屏 playlistBackdrop 录制：sceneBackdrop 已包住整场景，
-    // 再全屏录制一层 + hero 大模糊极易 GPU 内存/渲染卡退。顶钮改采背景层。
+    // 列表内容层：顶栏三钮的兄弟采样源（松果 TopLevelSearchChrome 同原则：
+    // chrome 玻璃采兄弟内容层，内容滚过透出）。hero 模糊已降级小图，
+    // 不再叠全尺寸大模糊。
+    val listBackdrop = rememberLayerBackdrop()
     var showMenu by remember { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var descExpanded by remember(playlist.remoteId) { mutableStateOf(false) }
@@ -196,6 +202,7 @@ fun PlaylistScreen(
     Box(
         modifier = modifier.fillMaxSize().background(bgColor),
     ) {
+        Box(Modifier.fillMaxSize().layerBackdrop(listBackdrop)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -238,7 +245,6 @@ fun PlaylistScreen(
                                     ImageRequest.Builder(context)
                                         .data(coverThumb(playlist.coverUrl, 800))
                                         .size(800, 800)
-                                        .crossfade(420)
                                         .build()
                                 },
                                 contentDescription = null,
@@ -302,15 +308,15 @@ fun PlaylistScreen(
 
             item(key = "actions", contentType = "actions") {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-                        .entrance(0, "playlist-actions"),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {
                     GlassSurface(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
-                        role = GlassRole.Card,
+                        role = GlassRole.Shell,
+                        // 行内按钮在列表层内采背景层，采列表层会自采样成环
                         tint = bgColor,
                         haloScale = 1f,
                         pressScale = 0.08f,
@@ -320,20 +326,22 @@ fun PlaylistScreen(
                             Icon(MeloIcons.Shuffle, "随机播放", tint = ink, modifier = Modifier.size(24.dp))
                         }
                     }
-                    Box(
-                        modifier = Modifier.size(width = 160.dp, height = 48.dp)
-                            .clip(CircleShape)
-                            .background(playButtonBg)
-                            .clickable { if (tracks.isNotEmpty()) onPlay(tracks, 0) },
-                        contentAlignment = Alignment.Center,
+                    GlassSurface(
+                        modifier = Modifier.size(width = 160.dp, height = 48.dp),
+                        shape = CircleShape,
+                        role = GlassRole.Shell,
+                        tint = bgColor,
+                        haloScale = 1f,
+                        pressScale = 0.05f,
+                        onClick = { if (tracks.isNotEmpty()) onPlay(tracks, 0) },
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(MeloIcons.Play, null, tint = playButtonInk, modifier = Modifier.size(20.dp))
+                            Icon(MeloIcons.Play, null, tint = ink, modifier = Modifier.size(20.dp))
                             Text(
-                                "播放", color = playButtonInk, fontSize = 18.sp,
+                                "播放", color = ink, fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -341,7 +349,7 @@ fun PlaylistScreen(
                     GlassSurface(
                         modifier = Modifier.size(48.dp),
                         shape = CircleShape,
-                        role = GlassRole.Card,
+                        role = GlassRole.Shell,
                         tint = bgColor,
                         haloScale = 1f,
                         pressScale = 0.08f,
@@ -366,8 +374,7 @@ fun PlaylistScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp)
-                            .clickable { descExpanded = !descExpanded }
-                            .entrance(1, "playlist-desc"),
+                            .clickable { descExpanded = !descExpanded },
                     )
                 }
             }
@@ -470,58 +477,33 @@ fun PlaylistScreen(
                                     tint = inkSecondary, modifier = Modifier.size(20.dp),
                                 )
                             }
-                            // 真菜单：绝对定位锚定 ⋯ 下方，松果玻璃 Popover，页面不跑位
+                            // 真菜单 morph：从 ⋯ 尺寸展开（松果菜单 morph），内容不淡入
                             if (menuTrack?.stableId == track.stableId) {
-                                Popup(
-                                    alignment = Alignment.TopEnd,
-                                    offset = IntOffset(
-                                        0,
-                                        with(androidx.compose.ui.platform.LocalDensity.current) {
-                                            42.dp.roundToPx()
-                                        },
-                                    ),
-                                    onDismissRequest = { menuTrack = null },
-                                    properties = PopupProperties(focusable = true),
+                                MorphGlassMenu(
+                                    anchorSize = 38.dp,
+                                    targetWidth = 208.dp,
+                                    targetHeight = 192.dp,
+                                    tint = bgColor,
+                                    onDismiss = { menuTrack = null },
                                 ) {
-                                    GlassSurface(
-                                        modifier = Modifier.width(208.dp),
-                                        shape = RoundedCornerShape(22.dp),
-                                        role = GlassRole.Popover,
-                                        sampling = GlassSampling.Chrome,
-                                        tint = bgColor,
-                                        haloScale = 0.8f,
-                                    ) {
-                                        Column(Modifier.padding(8.dp)) {
-                                            MenuRow("下一首播放", ink) {
-                                                menuTrack = null
-                                                onPlayNext(track)
-                                            }
-                                            MenuRow("加入队列", ink) {
-                                                menuTrack = null
-                                                onEnqueue(track)
-                                            }
-                                            MenuRow(
-                                                if (viewModel.isFavorite(track)) "取消收藏" else "收藏",
-                                                ink,
-                                            ) {
-                                                menuTrack = null
-                                                viewModel.toggleFavorite(track)
-                                            }
-                                            MenuRow("分享歌曲", ink) {
-                                                menuTrack = null
-                                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(
-                                                        Intent.EXTRA_TEXT,
-                                                        "Melo：${track.title} - ${track.artists}",
-                                                    )
-                                                }
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent.createChooser(intent, "分享歌曲"),
-                                                    )
-                                                }
-                                            }
+                                    MenuRow("下一首播放", ink) { onPlayNext(track) }
+                                    MenuRow("加入队列", ink) { onEnqueue(track) }
+                                    MenuRow(
+                                        if (viewModel.isFavorite(track)) "取消收藏" else "收藏",
+                                        ink,
+                                    ) { viewModel.toggleFavorite(track) }
+                                    MenuRow("分享歌曲", ink) {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(
+                                                Intent.EXTRA_TEXT,
+                                                "Melo：${track.title} - ${track.artists}",
+                                            )
+                                        }
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(intent, "分享歌曲"),
+                                            )
                                         }
                                     }
                                 }
@@ -549,6 +531,8 @@ fun PlaylistScreen(
             }
         }
 
+        }
+
         // 顶部玻璃圆按钮 + 收进顶栏的标题；滚动后顶栏垫整页实色，
         // 播放胶囊从其下滚过不重叠成团（苹果 floating elements + extend color）
         Row(
@@ -567,7 +551,7 @@ fun PlaylistScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, onBack)
+            TopCircleButton(MeloIcons.Back, "返回", ink, bgColor, listBackdrop, onBack)
             Text(
                 playlist.name,
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -576,59 +560,30 @@ fun PlaylistScreen(
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                     .graphicsLayer { alpha = topBarTitleAlpha },
             )
-            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor) { sharePlaylist() }
+            TopCircleButton(MeloIcons.Share, "分享", ink, bgColor, listBackdrop) { sharePlaylist() }
             Spacer(Modifier.size(10.dp))
             Box {
-                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor) { showMenu = !showMenu }
-                // 绝对定位浮层：锚定 ⋯ 按钮下方展开，顶部按钮纹丝不动；
-                // 真玻璃 Popover 材质 + 主题染色，文字用 ink 保证对比
+                TopCircleButton(MeloIcons.MoreVertical, "更多", ink, bgColor, listBackdrop) { showMenu = !showMenu }
+                // 菜单 morph：从 ⋯ 尺寸展开，顶部按钮纹丝不动
                 if (showMenu) {
-                    Popup(
-                        alignment = Alignment.TopEnd,
-                        offset = IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.roundToPx() }),
-                        onDismissRequest = { showMenu = false },
-                        properties = PopupProperties(focusable = true),
+                    MorphGlassMenu(
+                        anchorSize = 46.dp,
+                        targetWidth = 196.dp,
+                        targetHeight = 192.dp,
+                        tint = bgColor,
+                        onDismiss = { showMenu = false },
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(tween(180)) + scaleIn(
-                                spring(dampingRatio = 0.82f, stiffness = 420f),
-                                initialScale = 0.86f,
-                                transformOrigin = TransformOrigin(1f, 0f),
-                            ),
-                            exit = fadeOut(tween(140)),
-                        ) {
-                            GlassSurface(
-                                modifier = Modifier.width(196.dp),
-                                shape = RoundedCornerShape(22.dp),
-                                role = GlassRole.Popover,
-                                sampling = GlassSampling.Chrome,
-                                tint = bgColor,
-                                haloScale = 0.8f,
-                            ) {
-                                Column(Modifier.padding(8.dp)) {
-                                    MenuRow("播放全部", ink) {
-                                        showMenu = false
-                                        if (tracks.isNotEmpty()) onPlay(tracks, 0)
-                                    }
-                                    MenuRow("随机播放", ink) {
-                                        showMenu = false
-                                        if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
-                                    }
-                                    MenuRow(
-                                        if (playlistSaved) "取消收藏歌单" else "收藏歌单",
-                                        ink,
-                                    ) {
-                                        showMenu = false
-                                        toggleSavePlaylist()
-                                    }
-                                    MenuRow("分享歌单", ink) {
-                                        showMenu = false
-                                        sharePlaylist()
-                                    }
-                                }
-                            }
+                        MenuRow("播放全部", ink) {
+                            if (tracks.isNotEmpty()) onPlay(tracks, 0)
                         }
+                        MenuRow("随机播放", ink) {
+                            if (tracks.isNotEmpty()) onPlay(tracks.shuffled(), 0)
+                        }
+                        MenuRow(
+                            if (playlistSaved) "取消收藏歌单" else "收藏歌单",
+                            ink,
+                        ) { toggleSavePlaylist() }
+                        MenuRow("分享歌单", ink) { sharePlaylist() }
                     }
                 }
             }
@@ -642,14 +597,15 @@ private fun TopCircleButton(
     description: String,
     tint: Color,
     theme: Color,
+    backdrop: com.kyant.backdrop.Backdrop,
     onClick: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.size(46.dp),
         shape = CircleShape,
-        role = GlassRole.Card,
-        // 采背景层（封面氛围），不再嵌套全屏录制；tint 0.08 松果量级
-        sampling = GlassSampling.Page,
+        // 松果主页搜索条同款 Shell 玻璃，采兄弟列表内容层，头图滚过透出
+        role = GlassRole.Shell,
+        backdropOverride = backdrop,
         tint = theme,
         haloScale = 1f,
         pressScale = 0.09f,
@@ -663,10 +619,11 @@ private fun TopCircleButton(
 
 @Composable
 private fun MenuRow(label: String, ink: Color, onClick: () -> Unit) {
+    val close = LocalMorphMenuClose.current
     Text(
         label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp))
+            .clickable { onClick(); close() }
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
 }

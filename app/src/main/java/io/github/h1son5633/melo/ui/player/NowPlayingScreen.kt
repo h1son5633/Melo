@@ -120,6 +120,8 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onCoverBounds: (Rect) -> Unit = {},
+    onPull: (Float) -> Unit = {},
+    onPullRelease: (Boolean, Float) -> Unit = { _, _ -> },
 ) {
     val env = LocalGlass.current
     val state by player.state.collectAsState()
@@ -175,7 +177,6 @@ fun NowPlayingScreen(
     val ambientAnim by animateColorAsState(ambient, tween(600), label = "player-ambient")
     val riskAnim by animateFloatAsState(washRisk, tween(600), label = "player-risk")
     val scope = rememberCoroutineScope()
-    val dragOffset = remember { Animatable(0f) }
     val density = LocalDensity.current
     var pageHeightPx by remember { mutableFloatStateOf(0f) }
     val velocityTracker = remember { VelocityTracker() }
@@ -207,16 +208,6 @@ fun NowPlayingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationY = dragOffset.value
-                // 预览上限 10% 行程，p 归一到预览满格做轻微缩放/淡出
-                val p = (dragOffset.value / ((if (pageHeightPx > 0f) pageHeightPx else 2400f) * 0.10f))
-                    .coerceIn(0f, 1f)
-                val s = 1f - 0.03f * p
-                scaleX = s
-                scaleY = s
-                alpha = 1f - 0.12f * p
-            }
             .onSizeChanged { pageHeightPx = it.height.toFloat() }
             // 队列/歌词面板内纵向滑动归列表本身，不触发整页下拉关闭
             .pointerInput(showQueue, showLyrics) {
@@ -225,38 +216,30 @@ fun NowPlayingScreen(
                     onDragStart = {
                         velocityTracker.resetTracking()
                         rawDragPx = 0f
+                        // 关闭动画中抓取：接管整页 pose（松果 regrab）
+                        dismissing = false
                     },
                     onDragEnd = {
                         val velocity = velocityTracker.calculateVelocity().y
                         val travel = if (pageHeightPx > 0f) pageHeightPx else 2400f
-                        // 松果 releaseTarget：原始拖距投影过 14% 阈值或甩速够大则关闭（缩回 morph）
                         val projected = rawDragPx + velocity * 0.16f
+                        val close = projected >= travel * 0.14f || velocity >= travel * 1.15f
                         rawDragPx = 0f
-                        if (projected >= travel * 0.14f || velocity >= travel * 1.15f) {
-                            dismissWithSlide()
-                        } else {
-                            scope.launch {
-                                dragOffset.animateTo(
-                                    0f,
-                                    spring(dampingRatio = 0.86f, stiffness = 380f),
-                                )
-                            }
-                        }
+                        // progress 速度 = -像素速度/行程（松果 releaseTarget 同式）
+                        onPullRelease(close, -velocity / travel)
                     },
                     onDragCancel = {
                         rawDragPx = 0f
-                        scope.launch {
-                            dragOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 380f))
-                        }
+                        onPullRelease(false, 0f)
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (!dismissing && (rawDragPx > 0f || dragAmount > 0f)) {
+                        if (rawDragPx > 0f || dragAmount > 0f) {
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            // 原始拖距累计，显示位移走橡胶带预览（上限行程 10%），不再 1:1 跟手拖走整页
                             rawDragPx = (rawDragPx + dragAmount).coerceAtLeast(0f)
                             val travel = if (pageHeightPx > 0f) pageHeightPx else 2400f
-                            scope.launch { dragOffset.snapTo(previewOffset(rawDragPx, travel)) }
+                            // 整页 pose progress 跟手：1 - 橡胶带预览（上限行程 10%）
+                            onPull(1f - previewOffset(rawDragPx, travel) / travel)
                         }
                     },
                 )

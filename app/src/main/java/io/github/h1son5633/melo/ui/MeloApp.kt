@@ -83,7 +83,9 @@ import io.github.h1son5633.melo.ui.components.MiniPlayer
 import io.github.h1son5633.melo.ui.components.NavTab
 import io.github.h1son5633.melo.ui.components.TrackRow
 import io.github.h1son5633.melo.ui.glass.GlassEnvironment
+import io.github.h1son5633.melo.ui.glass.FloatingSettingsGear
 import io.github.h1son5633.melo.ui.glass.GlassIconButton
+import io.github.h1son5633.melo.ui.motion.pagePoseLayer
 import io.github.h1son5633.melo.ui.glass.GlassRole
 import io.github.h1son5633.melo.ui.glass.GlassSampling
 import io.github.h1son5633.melo.ui.glass.GlassSurface
@@ -137,42 +139,66 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     var showSettings by remember { mutableStateOf(false) }
     var playlistTheme by remember { mutableStateOf<androidx.compose.ui.graphics.Color?>(null) }
     var showPlayer by remember { mutableStateOf(false) }
-    // 松果 SongPlayerOrigin 等效：记录迷你播放器封面源位置，展开时封面飞行放大
+    // 松果 SongPlayerOrigin + PlayerSurfaceMotion：记录迷你封面源 bounds，
+    // 单一 progress 驱动整页以封面为锚缩放（playerPagePose），不是飞行封面。
     var miniArtworkBounds by remember { mutableStateOf<Rect?>(null) }
     var bigCoverBounds by remember { mutableStateOf<Rect?>(null) }
-    // morph 起止 bounds 在触发瞬间冻结：飞行中迷你条退场/大封面实测回填
-    // 都不再改源/目标，消除首帧与中途跳变
     var morphSourceBounds by remember { mutableStateOf<Rect?>(null) }
     var morphTargetBounds by remember { mutableStateOf<Rect?>(null) }
     var playerClosing by remember { mutableStateOf(false) }
+    var playerMeasuring by remember { mutableStateOf(false) }
     val playerMorph = remember { Animatable(0f) }
-    LaunchedEffect(showPlayer) {
-        if (showPlayer && !playerClosing) {
-            playerMorph.snapTo(0f)
-            // 等大封面实测 bounds 回填再起飞，目标不用估算、飞行中不换目标
-            var waited = 0
-            while (bigCoverBounds == null && waited++ < 20) delay(16)
-            morphTargetBounds = bigCoverBounds
-            playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
-        }
-    }
     fun openPlayer() {
         morphSourceBounds = miniArtworkBounds
         morphTargetBounds = null
         bigCoverBounds = null
+        playerClosing = false
+        // 先以原位透明渲染一帧量大封面真实 bounds，再从源位置整页展开
+        playerMeasuring = true
         showPlayer = true
+        scope.launch {
+            var waited = 0
+            while (bigCoverBounds == null && waited++ < 30) delay(16)
+            morphTargetBounds = bigCoverBounds
+            playerMeasuring = false
+            playerMorph.snapTo(0f)
+            playerMorph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 320f))
+        }
     }
-    // 关闭反向 morph：大封面缩回迷你封面 bounds、背景控件随 morph 淡出，
-    // 不是整页下滑。下拉/返回/关闭钮都走这里。
-    fun closePlayer() {
+    // 关闭：整页以封面为锚缩回迷你条（progress 1→0），带初速度弹簧；
+    // 下拉/返回/关闭钮都走这里。动画中下拉可重新抓取打断（regrab）。
+    fun closePlayer(initialVelocity: Float = 0f) {
         if (!showPlayer || playerClosing) return
         morphTargetBounds = bigCoverBounds ?: morphTargetBounds
         morphSourceBounds = morphSourceBounds ?: miniArtworkBounds
         playerClosing = true
         scope.launch {
-            playerMorph.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 340f))
+            playerMorph.animateTo(
+                0f,
+                spring(dampingRatio = 0.88f, stiffness = 340f),
+                initialVelocity = initialVelocity,
+            )
             showPlayer = false
             playerClosing = false
+        }
+    }
+    // 下拉预览：progress 直接跟手（1 - 预览量，上限行程 10% 由播放页算），
+    // 松手过阈值关闭、未过弹回；关闭动画中抓取即取消关闭动画接管 pose。
+    fun onPlayerPull(progress: Float) {
+        if (playerClosing) playerClosing = false
+        scope.launch { playerMorph.snapTo(progress.coerceIn(0f, 1f)) }
+    }
+    fun onPlayerPullRelease(close: Boolean, velocity: Float) {
+        if (close) {
+            closePlayer(initialVelocity = velocity)
+        } else {
+            scope.launch {
+                playerMorph.animateTo(
+                    1f,
+                    spring(dampingRatio = 0.86f, stiffness = 380f),
+                    initialVelocity = velocity,
+                )
+            }
         }
     }
     var openedPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
@@ -198,6 +224,8 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
     LaunchedEffect(openedPlaylist) {
         if (openedPlaylist != null && !playlistClosing) {
             playlistMorph.snapTo(0f)
+            // 等一帧让歌单页头图/文字同帧就绪再整页展开，图字不先后蹦
+            delay(16)
             playlistMorph.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = 340f))
         }
     }
@@ -293,7 +321,6 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
-                            onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
@@ -301,14 +328,12 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
                             onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
-                            onSettingsClick = { showSettings = true },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
                         )
                         2 -> LibraryScreen(
                             viewModel = viewModel,
                             onPlay = { tracks, index -> player.playQueue(tracks, index) },
-                            onSettingsClick = { showSettings = true },
                             onOpenPlaylist = { playlist -> openPlaylistUi(playlist) },
                             currentStableId = playerState.current?.stableId,
                             isPlaying = playerState.isPlaying,
@@ -354,15 +379,23 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                     }
                 }
 
-                // 歌单页
-                AnimatedVisibility(
-                    visible = openedPlaylist != null,
-                    enter = fadeIn(tween(300)),
-                    exit = fadeOut(tween(200)),
-                ) {
-                    val playlist = openedPlaylist
-                    if (playlist != null) {
-                        Box(Modifier.fillMaxSize()) {
+                // 歌单页：整页以头图为锚从源卡 bounds 缩放展开/收回
+                // （松果 ImmersivePageMotion/PlaylistOpeningFlight 等效），
+                // 文字曲目都在页内一起缩放，退出字不先消失。
+                val playlist = openedPlaylist
+                if (playlist != null) {
+                    val density = LocalDensity.current
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val targetW = with(density) { maxWidth.toPx() }
+                        val heroTarget = Rect(0f, 0f, targetW, targetW / 0.78f)
+                        Box(
+                            Modifier.fillMaxSize().pagePoseLayer(
+                                source = PlaylistMorphOrigin.origin,
+                                target = heroTarget,
+                                sourceRadiusDp = PlaylistMorphOrigin.originRadiusDp,
+                                progress = { playlistMorph.value },
+                            ),
+                        ) {
                             PlaylistScreen(
                                 viewModel = viewModel,
                                 playlist = playlist,
@@ -379,51 +412,23 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 }
             }
 
-            // 歌单封面飞行层：源卡 bounds → 头图全幅（宽×宽/0.78），圆角 24→0
-            val plSrc = PlaylistMorphOrigin.origin?.takeIf {
-                it.width > 1f && it.height > 1f &&
-                    it.left.isFinite() && it.top.isFinite()
-            }
-            val plCover = (openedPlaylist?.coverUrl ?: PlaylistMorphOrigin.coverUrl)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { url ->
-                    // 与源卡同一 URL（缓存命中），不换 param 尺寸防飞行中重载闪跳
-                    url.replaceFirst("http://", "https://")
-                }
-            if (openedPlaylist != null && plSrc != null && plCover != null &&
-                (playlistMorph.value < 0.99f || playlistClosing)
+            // 设置齿轮浮层：场景层外兄弟，采 sceneBackdrop 真玻璃，
+            // 内容从其下滚过透出。主页/发现/资料库三页，搜索页没有；
+            // 歌单/设置/播放打开时隐藏。
+            if (pagerState.currentPage < 3 && openedPlaylist == null &&
+                !showSettings && !showPlayer
             ) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val density = LocalDensity.current
-                    val p = playlistMorph.value.coerceIn(0f, 1f)
-                    val targetW = with(density) { maxWidth.toPx() }
-                    val targetH = targetW / 0.78f
-                    val wPx = lerp(plSrc.width, targetW, p)
-                    val hPx = lerp(plSrc.height, targetH, p)
-                    AsyncImage(
-                        model = plCover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    lerp(plSrc.left, 0f, p).toInt(),
-                                    lerp(plSrc.top, 0f, p).toInt(),
-                                )
-                            }
-                            .size(
-                                width = with(density) { wPx.toDp() },
-                                height = with(density) { hPx.toDp() },
-                            )
-                            .clip(RoundedCornerShape(lerp(PlaylistMorphOrigin.originRadiusDp, 0f, p).dp)),
-                    )
-                }
+                FloatingSettingsGear(
+                    onClick = { showSettings = true },
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    backdropOverride = sceneBackdrop,
+                )
             }
 
             // 浮层：迷你播放器 + 胶囊（采样场景层）
             AnimatedVisibility(
                 // 关闭 morph 期间迷你播放器先淡入到最终位置，封面缩回落到它上面
-                visible = !showPlayer || playerClosing,
+                visible = !showPlayer || playerClosing || playerMeasuring,
                 enter = fadeIn(tween(260)),
                 // 只淡出不下滑：源封面位置不动，飞行层首帧与迷你封面严丝合缝
                 exit = fadeOut(tween(200)),
@@ -473,56 +478,26 @@ fun MeloApp(viewModel: MainViewModel, player: PlayerController) {
                 }
             }
 
-            // 播放页：封面从迷你播放器源位置飞行放大（松果 PlayerCoverMotion 等效），
-            // 背景/控件随 morph progress 淡入，不再整页生硬上滑
-            AnimatedVisibility(
-                visible = showPlayer,
-                enter = fadeIn(tween(320)),
-                exit = fadeOut(tween(120)),
-            ) {
-                NowPlayingScreen(
-                    viewModel = viewModel, player = player,
-                    onClose = { closePlayer() },
-                    // 背景/控件透明度跟 morph 走：展开淡入、关闭缩回时淡出
-                    modifier = Modifier.graphicsLayer {
-                        alpha = playerMorph.value.coerceIn(0f, 1f)
-                    },
-                    onCoverBounds = { bigCoverBounds = it },
-                )
-            }
-
-            // 飞行封面层：源 bounds → 播放页大封面位置/尺寸/圆角插值
-            val morphSrc = (morphSourceBounds ?: miniArtworkBounds)?.takeIf {
-                it.width > 1f && it.height > 1f && it.left.isFinite() && it.top.isFinite()
-            }
-            val morphArtwork = playerState.current?.artworkUrl
-            if (showPlayer && morphSrc != null && morphArtwork != null && playerMorph.value < 0.99f) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val density = LocalDensity.current
-                    val p = playerMorph.value.coerceIn(0f, 1f)
-                    // 大封面真实 bounds（NowPlaying 回报）优先，估算兜底
-                    val big = (morphTargetBounds ?: bigCoverBounds)?.takeIf {
-                        it.width > 1f && it.height > 1f && it.left.isFinite() && it.top.isFinite()
-                    }
-                    // 暂停时大封面 scale 0.88，飞行目标按缩放后 bounds 落位，末帧不跳
-                    val coverScale = if (playerState.isPlaying) 1f else 0.88f
-                    val rawTargetSize = big?.width ?: with(density) { (maxWidth - 40.dp).toPx() }
-                    val targetSizePx = rawTargetSize * coverScale
-                    val targetX = (big?.left ?: with(density) { 20.dp.toPx() }) +
-                        rawTargetSize * (1f - coverScale) / 2f
-                    val targetY = (big?.top ?: ((with(density) { maxHeight.toPx() } - rawTargetSize) / 2f -
-                        with(density) { 70.dp.toPx() })) + rawTargetSize * (1f - coverScale) / 2f
-                    val sizePx = lerp(morphSrc.width, targetSizePx, p)
-                    val xPx = lerp(morphSrc.left, targetX, p)
-                    val yPx = lerp(morphSrc.top, targetY, p)
-                    AsyncImage(
-                        model = morphArtwork,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .offset { IntOffset(xPx.toInt(), yPx.toInt()) }
-                            .size(with(density) { sizePx.toDp() })
-                            .clip(RoundedCornerShape(lerp(12f, 28f, p).dp)),
+            // 播放页：整页以封面为锚缩放展开/收回迷你条
+            // （松果 PlayerSurfaceMotion/PlayerCoverMotion playerPagePose），
+            // 单一 progress 驱动整页 pose，文字控件背景一起缩放。
+            if (showPlayer) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = if (playerMeasuring) 0f else 1f }
+                        .pagePoseLayer(
+                            source = morphSourceBounds,
+                            target = morphTargetBounds,
+                            sourceRadiusDp = 12f,
+                            progress = { playerMorph.value },
+                        ),
+                ) {
+                    NowPlayingScreen(
+                        viewModel = viewModel, player = player,
+                        onClose = { closePlayer() },
+                        onCoverBounds = { if (playerMeasuring || playerMorph.value > 0.99f) bigCoverBounds = it },
+                        onPull = { onPlayerPull(it) },
+                        onPullRelease = { close, velocity -> onPlayerPullRelease(close, velocity) },
                     )
                 }
             }

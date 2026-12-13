@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放地址已统一升 https；此配置仅作兜底：个别 CDN 节点若 https 握手失败
+     回退明文时，只放行音乐 CDN 域，其余域名仍禁止明文。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">music.126.net</domain>
+        <domain includeSubdomains="true">music.163.com</domain>
+        <domain includeSubdomains="true">kugou.com</domain>
+    </domain-config>
+</network-security-config>

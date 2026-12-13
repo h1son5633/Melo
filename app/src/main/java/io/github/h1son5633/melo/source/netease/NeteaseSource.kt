@@ -272,9 +272,12 @@ class NeteaseSource(store: SessionStore) : MusicSource {
         fun accept(item: JSONObject): Boolean {
             lastDataCode = item.optInt("code", 200)
             if (lastDataCode != 200) return false
+            // CDN 常返回 http://m7xx.music.126.net 明文地址，Android 默认拦截
+            // 明文流量，ExoPlayer 报网络连接失败（关代理也一样）。统一升 https，
+            // music.126.net 全站支持 https；另有 networkSecurityConfig 仅对该域兜底。
             val url = item.optString("url").takeIf {
                 it.startsWith("https://") || it.startsWith("http://")
-            } ?: return false
+            }?.replaceFirst("http://", "https://") ?: return false
             val expiSec = item.optLong("expi", 0L)
             if (expiSec > 0) expiresAt = System.currentTimeMillis() + expiSec * 1000L
             if (!item.isNull("freeTrialInfo") && item.optJSONObject("freeTrialInfo") != null) {
@@ -368,7 +371,7 @@ class NeteaseSource(store: SessionStore) : MusicSource {
                     val audio = type.startsWith("audio/") ||
                         type.contains("octet-stream") || type.contains("mpeg")
                     if ((response.code == 200 || response.code == 206) && audio) {
-                        response.request.url.toString()
+                        response.request.url.toString().replaceFirst("http://", "https://")
                     } else {
                         null
                     }

@@ -146,7 +146,7 @@ class KugouSource(store: SessionStore) : MusicSource {
         val json = client.getJson(
             "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=$hash",
         )
-        val url = json.optString("url")
+        val url = json.optString("url").replaceFirst("http://", "https://")
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
             throw PlaybackPermissionException(
                 if (sessionStatus() != SessionStatus.AUTHENTICATED) {
